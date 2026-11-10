@@ -1,0 +1,76 @@
+{
+  "name": "esp-iris-tools",
+  "version": "0.1.0",
+  "description": "Browser Web Serial SDK for ESP-Iris 0.2 and Mosaico devices",
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "NOTICE",
+    "LICENSE"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./protocol": {
+      "types": "./dist/protocol.d.ts",
+      "import": "./dist/protocol.js"
+    },
+    "./bundle": {
+      "types": "./dist/bundle.d.ts",
+      "import": "./dist/bundle.js"
+    },
+    "./mosaico": {
+      "types": "./dist/mosaico.d.ts",
+      "import": "./dist/mosaico.js"
+    },
+    "./media": {
+      "types": "./dist/media.d.ts",
+      "import": "./dist/media.js"
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "dev": "vite examples/browser",
+    "build:example": "vite build examples/browser",
+    "test:browser": "playwright test",
+    "check": "pnpm typecheck && pnpm test && pnpm build && pnpm build:example"
+  },
+  "keywords": [
+    "esp-iris",
+    "webserial",
+    "esp32",
+    "mosaico"
+  ],
+  "author": "",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@noble/hashes": "^2.0.1",
+    "fflate": "^0.8.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1",
+    "@types/node": "^24.0.0",
+    "@types/w3c-web-serial": "^1.0.8",
+    "tsdown": "0.23.7",
+    "typescript": "^5.9.3",
+    "vite": "8.3.6",
+    "vitest": "5.1.0"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.18.0",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@12.18.0"
+}

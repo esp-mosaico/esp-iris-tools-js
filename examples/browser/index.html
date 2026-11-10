@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ESP-Iris Tools</title></head>
+<body>
+  <header><span class="brand">ESP-Iris Tools</span><span>浏览器设备工作台</span></header>
+  <main>
+    <h1>连接设备，查看它的状态。</h1>
+    <p>通过 USB 连接运行 Iris 0.2 的设备。先选择控制端口；文件和固件传输还需要数据端口。</p>
+    <section>
+      <h2>连接</h2><p id="support" role="status"></p>
+      <div class="actions"><button id="control">连接控制端口</button><button id="data">连接数据端口</button><button id="disconnect" class="secondary">断开</button><button id="status" class="secondary">读取状态</button></div>
+      <p id="connection">尚未连接</p><pre id="device-info">等待设备</pre>
+      <div id="reselect-panel" hidden><p id="reselect-message" role="status"></p><button id="reselect">重新选择端口</button><button id="reselect-cancel" class="secondary">取消重新连接</button></div>
+    </section>
+    <div class="columns">
+      <section><h2>控制台</h2><pre id="logs" aria-label="设备日志"></pre><div class="actions"><input id="command" aria-label="控制台命令" placeholder="例如 iris status"><button id="send-command">发送</button><button id="clear-logs" class="secondary">清空显示</button></div></section>
+      <section><h2>RPC</h2><label>Service ID<input id="service" value="0x1201"></label><label>Method ID<input id="method" value="2"></label><label>Payload（十六进制）<textarea id="payload" placeholder="留空表示空 payload"></textarea></label><button id="rpc">调用 RPC</button><pre id="rpc-result"></pre></section>
+    </div>
+    <section><h2>文件</h2><div class="actions"><label>卷<input id="volume" value="nand"></label><label>卷内路径<input id="path" placeholder="例如 ideas"></label><button id="volumes" class="secondary">查看卷</button><button id="list">列出目录</button><button id="download" class="secondary">下载文件</button></div>
+      <div class="actions"><input id="upload-file" type="file" aria-label="上传文件"><label class="inline"><input id="overwrite" type="checkbox">覆盖已有文件</label><button id="upload">上传到当前路径</button></div><pre id="file-result"></pre>
+    </section>
+    <section><h2>安装固件</h2><p>选择 .irisfw，先检查更新包，再安装。设备重启后将重新连接并验证结果。</p>
+      <label>固件包<input id="bundle-file" type="file" accept=".irisfw"></label><label>验证公钥（签名包需要 SPKI PEM）<input id="public-key" type="file" accept=".pem"></label>
+      <div class="actions"><button id="inspect">检查更新包</button><button id="install" disabled>安装已检查的更新包</button><button id="nand-install" disabled>通过 NAND 安装并验收</button><button id="cancel" class="secondary" disabled>取消当前操作</button></div><pre id="bundle-info">尚未选择固件</pre>
+    </section>
+    <section><h2>单镜像 OTA</h2><label>ESP 应用镜像<input id="ota-file" type="file" accept=".bin"></label><label>写入模式<select id="ota-mode"><option value="recovery">进入 Recovery 后写入</option><option value="application">当前应用直接 OTA</option></select></label><button id="ota-install">OTA 安装并验收</button><pre id="ota-result"></pre></section>
+    <section><h2>画面与音频</h2><div class="actions"><button id="screenshot">获取截图</button><button id="mirror-start">开始画面预览</button><button id="mirror-stop" class="secondary">停止预览</button><button id="audio-start">播放设备音频</button><button id="audio-stop" class="secondary">停止音频</button></div><canvas id="screen" width="320" height="180" aria-label="设备画面"></canvas><p id="media-status" role="status">尚未开始</p></section>
+    <p id="operation" role="status">就绪</p>
+  </main><footer>esp-iris-tools · Web Serial · ESP-Iris 0.2</footer><script type="module" src="./main.ts"></script>
+</body></html>

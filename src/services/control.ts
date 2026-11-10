@@ -1,0 +1,65 @@
+import { check, DeviceError, IrisError } from "../errors";
+import { equal, Reader, Writer } from "../protocol/bytes";
+import { Capability, Channel, ControlType as C, TlvTag as T } from "../protocol/constants";
+import { decodeTlv, tlvBigInt, tlvNumber } from "../protocol/tlv";
+import type { IrisSession, RequestOptions } from "../session/session";
+export type SessionProvider = (role: "control" | "data", capability?: bigint) => IrisSession;
+export class ControlService {
+  constructor(private readonly getSession: SessionProvider) {}
+  async ping(payload: Uint8Array = new Uint8Array(), options: RequestOptions = {}): Promise<Uint8Array> {
+    const f = await this.getSession("control").request(Channel.CONTROL, C.PING, payload, { ...options, readOnly: true });
+    check(f.type === C.PONG && equal(f.payload, payload), "Invalid pong"); return f.payload;
+  }
+  async status(options: RequestOptions = {}) {
+    const s = this.getSession("control", Capability.STATUS);
+    const f = await s.request(Channel.CONTROL, C.STATUS_REQUEST, undefined, { ...options, readOnly: true });
+    check(f.type === C.STATUS_RESPONSE, "Unexpected status response");
+    const fields = decodeTlv(f.payload);
+    for (const tag of [T.DEVICE_ID, T.HARDWARE_MAC, T.BOOT_ID]) {
+      const value = fields.get(tag), original = s.info!.fields.get(tag);
+      if (value && original) check(equal(value, original), "Status identity changed");
+    }
+    return { ...s.info!, fields, uptimeUs: tlvBigInt(fields, T.UPTIME_US), lifecycleState: tlvNumber(fields, T.LIFECYCLE_STATE, 1),
+      freeInternal: tlvNumber(fields, T.FREE_INTERNAL, 4), totalInternal: tlvNumber(fields, T.TOTAL_INTERNAL, 4),
+      freeSpiram: tlvNumber(fields, T.FREE_SPIRAM, 4), totalSpiram: tlvNumber(fields, T.TOTAL_SPIRAM, 4),
+      invalidFrames: tlvNumber(fields, T.INVALID_FRAMES, 4) };
+  }
+  async rpc(serviceId: number, methodId: number, payload: Uint8Array = new Uint8Array(), options: RequestOptions & { deadlineMs?: number } = {}): Promise<Uint8Array> {
+    check(serviceId > 0 && methodId > 0 && payload.length <= 1024, "Invalid RPC arguments");
+    const message = new Writer().u16(serviceId).u16(methodId).u32(options.deadlineMs ?? 1000).u16(payload.length).u16(0).bytes(payload).finish();
+    const frame = await this.getSession("control", Capability.RPC).request(Channel.CONTROL, C.REQUEST, message, options);
+    check(frame.type === C.RESPONSE, "Unexpected RPC response"); const r = new Reader(frame.payload);
+    check(r.u16() === serviceId && r.u16() === methodId, "RPC identity mismatch"); const result = r.i32(), size = r.u16();
+    check(r.u16() === 0, "RPC reserved field"); const data = r.take(size); r.end();
+    if (result) throw new DeviceError(result, "RPC failed"); return data;
+  }
+  async job(jobId: number, options: RequestOptions & { cancel?: boolean } = {}) {
+    check(jobId > 0, "Invalid job ID");
+    const f = await this.getSession("control", Capability.JOBS).request(Channel.CONTROL, options.cancel ? C.CANCEL : C.JOB_QUERY,
+      new Writer().u32(jobId).finish(), { ...options, readOnly: !options.cancel });
+    check(f.type === C.JOB_STATUS, "Unexpected job response"); const job = decodeJob(f.payload); check(job.jobId === jobId, "Job ID mismatch"); return job;
+  }
+  async restart(delayMs = 250, options: RequestOptions = {}): Promise<number> {
+    const f = await this.getSession("control").request(Channel.CONTROL, C.RESTART, new Writer().u32(delayMs).finish(), options);
+    check(f.type === C.RESTART && f.payload.length === 4, "Unexpected restart response"); return new Reader(f.payload).u32();
+  }
+  async taskMemory(options: RequestOptions = {}) {
+    const f = await this.getSession("control", Capability.TASK_MEMORY).request(Channel.CONTROL, C.TASKS_REQUEST, undefined, { ...options, readOnly: true });
+    check(f.type === C.TASKS_RESPONSE, "Unexpected tasks response"); const r = new Reader(f.payload), uptimeUs = r.u64(), count = r.u16();
+    check(count <= 128 && r.u16() === 0, "Invalid task snapshot");
+    const tasks = Array.from({ length: count }, () => ({ taskNumber: r.u32(), stackFreeMinBytes: r.u32() })); r.end(); return { uptimeUs, tasks };
+  }
+  async syncClock(options: RequestOptions = {}) {
+    const t1 = BigInt(Math.round(performance.now() * 1e6));
+    const f = await this.getSession("control", Capability.TIME_SYNC).request(Channel.CONTROL, C.TIME_SYNC_REQUEST, new Writer().u64(t1).finish(), { ...options, readOnly: true });
+    const t4 = BigInt(Math.round(performance.now() * 1e6)); check(f.type === C.TIME_SYNC_RESPONSE, "Unexpected clock response");
+    const r = new Reader(f.payload); check(r.u64() === t1, "Clock echo mismatch"); const d2 = r.u64(), d3 = r.u64(); r.end();
+    return { offsetUs: Number(d2 + d3 - (t1 + t4) / 1000n) / 2, roundTripUs: Number((t4 - t1) / 1000n - (d3 - d2)) };
+  }
+  consoleWrite(line: string, signal?: AbortSignal): Promise<void> { return this.getSession("control").consoleWrite(line, signal); }
+}
+export function decodeJob(payload: Uint8Array) {
+  const r = new Reader(payload), jobId = r.u32(), kind = r.u16(), state = r.u8(), cancelled = r.u8(), progressPermille = r.u16();
+  check(r.u16() === 0 && state <= 4 && cancelled <= 1 && progressPermille <= 1000, "Invalid job status");
+  const result = r.i32(); r.end(); return { jobId, kind, state, cancelRequested: !!cancelled, progressPermille, result };
+}

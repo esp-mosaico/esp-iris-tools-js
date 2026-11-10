@@ -1,0 +1,119 @@
+import { afterEach, expect, it } from "vitest";
+import { IrisClient } from "../src/client";
+import { OtaWorkflow } from "../src/workflows/ota";
+import { MosaicoClient } from "../src/extensions/mosaico";
+import { inspectIrisFw } from "../src/bundle";
+import { ControlType as C, OtaType as O, SystemUpdateType as U } from "../src/protocol/constants";
+import { Reader, unhex, Writer } from "../src/protocol/bytes";
+import { MockDevice } from "./helpers/device";
+import { bundleFixture } from "./helpers/bundle";
+const clients: IrisClient[] = [];
+const OP = new Uint8Array(16).fill(0x77);
+const inventory = (id: Uint8Array = OP, result = 0, layout = "11".repeat(32)) => new Writer().u32(7).u32(5).bytes(new Uint8Array(32)).bytes(unhex(layout)).bytes(id).u32(result >>> 0).finish();
+async function setup() {
+  const client = new IrisClient(); clients.push(client); const control = new MockDevice("control"), data = new MockDevice("data");
+  await client.attachTransport(control, "control"); await client.attachTransport(data, "data");
+  control.onRequest = (f, d) => {
+    if (f.channel === 0 && f.type === C.RESTART) { d.reply(f, C.RESTART, new Writer().u32(250).finish()); return true; }
+    return false;
+  };
+  return { client, control, data };
+}
+async function boot(client: IrisClient, previousBootId: bigint, options: { version?: string; healthy?: boolean; operation?: Uint8Array; layout?: string } = {}) {
+  await client.device.close(); const next = new MockDevice("control"); next.bootId = previousBootId + 1n; next.firmwareRole = 1; next.appVersion = options.version ?? "1.2.3";
+  if (options.healthy === false) next.drop = f => f.channel === 2 && f.type === 3;
+  next.onRequest = (f, d) => { if (f.channel === 9 && f.type === U.INVENTORY) { d.reply(f, U.INVENTORY_RESPONSE, inventory(options.operation, 0, options.layout)); return true; } return false; };
+  await client.attachTransport(next, "control"); return client.device;
+}
+function otaDevice(data: MockDevice, image: Uint8Array, lostEnd = false) {
+  data.onRequest = (f, d) => {
+    if (f.channel !== 6) return false;
+    if (f.type === O.BEGIN) d.reply(f, O.BEGIN_RESPONSE, new Writer().u32(1).u32(image.length).u16(1000).u8(5).bytes(new TextEncoder().encode("ota_0")).finish());
+    if (f.type === O.DATA) { const r = new Reader(f.payload), offset = r.u32(); d.reply(f, O.DATA_RESPONSE, new Writer().u32(offset + f.payload.length - 4).u16(1000).u16(0).finish()); }
+    if (f.type === O.END) { if (lostEnd) void d.close(); else d.reply(f, O.END_RESPONSE, new Writer().u32(1).u32(0).finish()); }
+    if (f.type === O.CANCEL) d.reply(f, O.STATUS, new Uint8Array(20));
+    return true;
+  };
+}
+afterEach(async () => { await Promise.all(clients.splice(0).map(c => c.close())); });
+it("OTA verifies a healthy new boot even if the END receipt was lost", async () => {
+  const { client, data } = await setup(), { image } = bundleFixture(); otaDevice(data, image, true);
+  const stages: string[] = [];
+  const result = await new OtaWorkflow(client).install(image, { onStage: s => stages.push(s), reconnect: ({ previousBootId }) => boot(client, previousBootId) });
+  expect(result.completion).toBe("unknown"); expect(result.verified).toBe(true); expect(stages.at(-1)).toBe("verified");
+  expect(data.frames.filter(f => f.channel === 6 && f.type === O.END)).toHaveLength(1);
+});
+it("OTA rejects wrong firmware and missing HEALTHY instead of treating transfer as success", async () => {
+  for (const failure of ["wrong-version", "no-health"]) {
+    const { client, data } = await setup(), { image } = bundleFixture(); otaDevice(data, image);
+    await expect(new OtaWorkflow(client).install(image, { healthTimeoutMs: 50,
+      reconnect: ({ previousBootId }) => boot(client, previousBootId, failure === "wrong-version" ? { version: "bad" } : { healthy: false }),
+    })).rejects.toMatchObject({ code: "OUTCOME_UNKNOWN" });
+  }
+});
+it("OTA checks the caller's target and complete image identity before sending", async () => {
+  const { client, data } = await setup(), { image } = bundleFixture();
+  await expect(new OtaWorkflow(client).install(image, { compatibility: { chipTarget: "esp32s3" } })).rejects.toThrow("target");
+  image.fill(0, 176, 208);
+  await expect(new OtaWorkflow(client).install(image)).rejects.toThrow("ELF SHA");
+  expect(data.frames.some(f => f.channel === 6)).toBe(false);
+});
+async function nandSetup(mode: "success" | "failed" | "stale" | "fast-reboot" = "success") {
+  const state = await setup(), mosaico = new MosaicoClient(state.client), fixture = bundleFixture(), bundle = await inspectIrisFw(fixture.archive);
+  const { manifestPath } = await mosaico.stageBundle(bundle);
+  let started = false, starts = 0;
+  state.control.onRequest = (f, d) => {
+    if (f.channel === 9 && f.type === U.INVENTORY) {
+      d.reply(f, U.INVENTORY_RESPONSE, inventory(started && mode !== "stale" ? OP : new Uint8Array(16), started && mode === "failed" ? 0x101 : 0)); return true;
+    }
+    if (f.channel === 0 && f.type === C.REQUEST) {
+      const r = new Reader(f.payload); if (r.u16() !== 0x1201 || r.u16() !== 2) return false;
+      started = true; starts++;
+      if (mode === "fast-reboot") void d.close();
+      else d.reply(f, C.RESPONSE, new Writer().u16(0x1201).u16(2).u32(0).u16(0).u16(0).finish());
+      return true;
+    } return false;
+  };
+  return { ...state, mosaico, bundle, manifestPath, starts: () => starts };
+}
+it("NAND verifies the stored source, observes commit and validates the target after reboot", async () => {
+  const s = await nandSetup(); const stages: string[] = [];
+  const result = await s.mosaico.installFromNandAndVerify(s.manifestPath, s.bundle, {
+    timeoutMs: 500, pollIntervalMs: 1, onStage: stage => stages.push(stage),
+    reconnect: ({ previousBootId }) => boot(s.client, previousBootId),
+  });
+  expect(result.verified).toBe(true); expect(result.evidence).toBe("observed-commit-and-target"); expect(s.starts()).toBe(1); expect(stages.at(-1)).toBe("verified");
+});
+it("NAND handles immediate reboot without a start receipt but never retries the RPC", async () => {
+  const s = await nandSetup("fast-reboot");
+  const result = await s.mosaico.installFromNandAndVerify(s.manifestPath, s.bundle, {
+    timeoutMs: 500, reconnect: ({ previousBootId }) => boot(s.client, previousBootId),
+  });
+  expect(result.verified).toBe(true); expect(result.evidence).toBe("new-commit-and-target"); expect(s.starts()).toBe(1);
+});
+it("NAND refuses altered stored content before starting installation", async () => {
+  const s = await nandSetup(); const name = [...s.data.files.keys()].find(n => n.endsWith("app.bin"))!; s.data.files.get(name)![0] = 0;
+  await expect(s.mosaico.installFromNandAndVerify(s.manifestPath, s.bundle)).rejects.toThrow("component differs"); expect(s.starts()).toBe(0);
+});
+it("NAND surfaces a new failed result and refuses stale inventory evidence", async () => {
+  const failed = await nandSetup("failed");
+  await expect(failed.mosaico.installFromNandAndVerify(failed.manifestPath, failed.bundle, { timeoutMs: 100 })).rejects.toMatchObject({ code: "DEVICE", deviceCode: 0x101 });
+  const stale = await nandSetup("stale");
+  await expect(stale.mosaico.installFromNandAndVerify(stale.manifestPath, stale.bundle, { timeoutMs: 30, pollIntervalMs: 1 })).rejects.toMatchObject({ code: "OUTCOME_UNKNOWN" });
+  expect(stale.starts()).toBe(1);
+});
+it("NAND does not accept a different inventory operation after observing the commit", async () => {
+  const s = await nandSetup();
+  await expect(s.mosaico.installFromNandAndVerify(s.manifestPath, s.bundle, {
+    timeoutMs: 500, reconnect: ({ previousBootId }) => boot(s.client, previousBootId, { operation: new Uint8Array(16).fill(0x88) }),
+  })).rejects.toMatchObject({ code: "OUTCOME_UNKNOWN" });
+});
+it("invalid acceptance budgets cannot start a destructive workflow", async () => {
+  const { client, control, data } = await setup(), { image } = bundleFixture();
+  const before = control.frames.length;
+  await expect(new OtaWorkflow(client).install(image, { healthTimeoutMs: 0 })).rejects.toThrow("timeout");
+  expect(control.frames).toHaveLength(before); expect(data.frames.some(f => f.channel === 6)).toBe(false);
+  const s = await nandSetup();
+  await expect(s.mosaico.installFromNandAndVerify(s.manifestPath, s.bundle, { timeoutMs: NaN })).rejects.toThrow("timeout");
+  expect(s.starts()).toBe(0);
+});

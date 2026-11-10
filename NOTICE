@@ -1,0 +1,8 @@
+esp-iris-tools
+
+Protocol constants, codecs, service layouts and compatibility fixtures are derived
+from ESP-Iris 0.2, Copyright Espressif Systems, licensed under Apache-2.0.
+Source: https://github.com/esp-mosaico/esp-mosaico-utils/tree/main/ESP-Iris
+The TypeScript browser implementation and adaptations are maintained here.
+
+Reference protocol SHA-256: c3157e01ba5ba0159b2299e1b0b005768337602bc0b0198e7a82b8067dc67329

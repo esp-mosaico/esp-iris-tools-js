@@ -1,0 +1,117 @@
+import { abortable, delay, Mutex } from "./async";
+import { IrisDevice } from "./device/device";
+import { check, IrisError, throwIfAborted } from "./errors";
+import type { LinkRole } from "./session/info";
+import { IrisSession } from "./session/session";
+import type { ByteTransport, SerialPortLike, SerialProvider } from "./transport/types";
+import { browserSerial, WebSerialTransport, type SerialOpenOptions } from "./transport/web-serial";
+export interface PortSelectionRequest {
+  role: LinkRole; deviceId?: string; previousBootId?: bigint; reason: unknown; signal: AbortSignal;
+}
+export type PortSelector = (request: PortSelectionRequest) => Promise<SerialPortLike>;
+export interface ClientOptions {
+  serial?: SerialProvider; serialOptions?: SerialOpenOptions; handshakeTimeoutMs?: number;
+  /** The application renders a button; it must call requestPort() from that button's user gesture. */
+  onPortSelection?: PortSelector;
+}
+export interface ReconnectOptions {
+  signal?: AbortSignal; timeoutMs?: number; previousBootId?: bigint; data?: boolean;
+  onPortSelection?: PortSelector; selectionDelayMs?: number;
+}
+export class IrisClient {
+  readonly device = new IrisDevice();
+  private readonly owner = crypto.getRandomValues(new Uint8Array(16));
+  private ports = new Map<LinkRole, SerialPortLike>(); private lifecycle = new Mutex(); private generation = 0;
+  private opening = new Set<IrisSession>();
+  private reconnecting = new Set<AbortController>();
+  private reconnection = new Mutex();
+  constructor(readonly options: ClientOptions = {}) {}
+  get serial(): SerialProvider { return this.options.serial ?? browserSerial(); }
+  /** Call directly from a user gesture. No authorization dialog is opened by connect(). */
+  requestPort(filters = [{ usbVendorId: 0x303a, usbProductId: 0x4002 }]): Promise<SerialPortLike> { return this.serial.requestPort({ filters }); }
+  getPorts(): Promise<SerialPortLike[]> { return this.serial.getPorts(); }
+  connect(port: SerialPortLike, role: LinkRole, signal?: AbortSignal): Promise<IrisDevice> {
+    const generation = this.generation;
+    return this.lifecycle.run(async () => {
+      throwIfAborted(signal); check(generation === this.generation, "Connection cancelled");
+      for (const [otherRole, other] of this.ports) check(other !== port || otherRole === role, "A serial port cannot serve both Iris roles");
+      if (this.device.hasLink(role)) await this.device.detach(role);
+      const transport = await WebSerialTransport.open(port, this.options.serialOptions);
+      try {
+        throwIfAborted(signal); check(generation === this.generation, "Connection cancelled");
+        const device = await this.attachTransport(transport, role, signal, generation); this.ports.set(role, port); return device;
+      } catch (error) { await transport.close().catch(() => {}); throw error; }
+    }, signal);
+  }
+  /** Useful for embedding and deterministic testing; supplied transport ownership transfers to the client. */
+  async attachTransport(transport: ByteTransport, role: LinkRole, signal?: AbortSignal, generation = this.generation): Promise<IrisDevice> {
+    const control = this.device.hasLink("control") ? this.device.session("control") : undefined;
+    const session = new IrisSession(transport, { role, ownerId: this.owner, timeoutMs: this.options.handshakeTimeoutMs,
+      expectedDeviceId: this.device.info?.deviceId, expectedBootId: role === "data" ? control?.info?.bootId : undefined,
+      forbiddenSessionId: role === "data" ? control?.info?.sessionId : undefined });
+    this.opening.add(session);
+    const offs = [session.on("raw", value => this.device.emit("raw", value)), session.on("console", bytes => this.device.emit("console", bytes))];
+    session.on("closed", () => offs.forEach(off => off()));
+    try { check(generation === this.generation, "Connection cancelled"); await session.connect(signal); check(generation === this.generation, "Connection cancelled"); await this.device.attach(session); return this.device; }
+    catch (error) { await session.close(error); throw error; } finally { this.opening.delete(session); }
+  }
+  /** Reopen remembered ports, then optionally ask the application for a newly selected port. */
+  reconnect(options: ReconnectOptions = {}): Promise<IrisDevice> {
+    const generation = this.generation;
+    return this.reconnection.run(() => this.reconnectSelected(options, generation), options.signal);
+  }
+  private async reconnectSelected(options: ReconnectOptions, generation: number): Promise<IrisDevice> {
+    check(generation === this.generation, "Reconnect cancelled");
+    const timeoutMs = options.timeoutMs ?? 30000, selectionDelay = options.selectionDelayMs ?? 2000;
+    check(Number.isFinite(timeoutMs) && timeoutMs > 0 && timeoutMs <= 0x7fffffff, "Invalid reconnect timeout");
+    check(Number.isFinite(selectionDelay) && selectionDelay >= 0, "Invalid selection delay");
+    throwIfAborted(options.signal);
+    const scope = new AbortController(); this.reconnecting.add(scope);
+    const cancel = () => scope.abort(options.signal?.reason);
+    options.signal?.addEventListener("abort", cancel, { once: true });
+    const timer = setTimeout(() => scope.abort(new IrisError("RECONNECT_TIMEOUT", "Device did not reconnect within the allowed time")), timeoutMs);
+    const end = performance.now() + timeoutMs;
+    const selector = options.onPortSelection ?? this.options.onPortSelection;
+    const firstFailure = new Map<LinkRole, number>();
+    const signal = scope.signal;
+    let lastError: unknown;
+    try {
+      while (true) {
+        throwIfAborted(signal);
+        check(generation === this.generation, "Reconnect cancelled");
+        if (this.device.connected && options.previousBootId !== undefined && this.device.info?.bootId === options.previousBootId) {
+          await delay(100, signal); continue;
+        }
+        const role: LinkRole | undefined = !this.device.connected ? "control" : options.data && !this.device.hasLink("data") ? "data" : undefined;
+        if (!role) return this.device;
+        let port = this.ports.get(role);
+        try {
+          const failedSince = firstFailure.get(role);
+          if (!port || selector && failedSince !== undefined && performance.now() - failedSince >= selectionDelay) {
+            if (!selector) throw new IrisError("SELECTION_REQUIRED", `Select the ${role} port`);
+            port = await abortable(selector({ role, deviceId: this.device.info?.deviceId,
+              previousBootId: options.previousBootId, reason: lastError, signal }), Math.max(1, end - performance.now()), signal);
+            throwIfAborted(signal);
+          }
+          await this.connect(port, role, signal);
+          firstFailure.delete(role);
+        } catch (error) {
+          throwIfAborted(signal);
+          if (error instanceof IrisError && error.code === "SELECTION_REQUIRED") throw error;
+          if (error instanceof DOMException && (error.name === "NotFoundError" || error.name === "AbortError")) throw error;
+          lastError = error;
+          if (!firstFailure.has(role)) firstFailure.set(role, performance.now());
+          await delay(250, signal);
+        }
+      }
+    } finally {
+      clearTimeout(timer); options.signal?.removeEventListener("abort", cancel);
+      this.reconnecting.delete(scope); scope.abort(new DOMException("Reconnect finished", "AbortError"));
+    }
+  }
+  async close(): Promise<void> {
+    this.generation++;
+    for (const scope of this.reconnecting) scope.abort(new IrisError("DISCONNECTED", "Client closed"));
+    await Promise.all([...this.opening].map(s => s.close())); await this.device.close();
+  }
+}

@@ -1,0 +1,285 @@
+# esp-iris-tools
+
+浏览器端 ESP-Iris 0.2 SDK。通过 Web Serial 直接连接设备，提供控制台、RPC、文件、OTA、System Update、媒体与诊断能力；Mosaico/Vibe Mode 功能通过独立入口提供。运行时不需要 Node.js 或 Python Gateway。
+
+## 安装与环境
+
+仓库当前提供本地 npm 包；发布后可用 `pnpm add esp-iris-tools` 安装。本地开发使用 `pnpm build`，再用 `pnpm pack` 生成包。
+
+面向支持 Web Serial 的桌面浏览器，使用 HTTPS 或 localhost。部署时检测 `navigator.serial`，不要仅根据浏览器名称判断支持情况。首次选择每个串口需要用户操作和授权，已授权串口可通过 `getPorts()` 访问。嵌入 iframe 时还需由宿主允许 `serial` Permissions Policy。
+
+当前实现使用 **wire version 2**，不支持 Iris 0.1。双 CDC 固件中，控制端口传输文本封装的 Iris 请求及普通日志，数据端口传输二进制帧。USB Serial/JTAG、UART 仅提供控制能力，需要按板级复位电路选择串口信号配置。浏览器与 Python Gateway、串口监视器应轮流占用端口。
+
+## 连接与基础操作
+
+```ts
+import { IrisClient } from "esp-iris-tools";
+
+const client = new IrisClient();
+const device = client.device;
+const logDecoder = new TextDecoder();
+
+device.on("console", bytes => {
+  console.log(logDecoder.decode(bytes, { stream: true }));
+});
+device.on("connection", event => console.log(event));
+
+// 分别绑定到两个按钮，requestPort() 应直接在用户点击回调中调用。
+controlButton.onclick = async () => {
+  const port = await client.requestPort();
+  await client.connect(port, "control");
+  console.log(await device.control.status());
+};
+
+dataButton.onclick = async () => {
+  const port = await client.requestPort();
+  await client.connect(port, "data");
+};
+
+const response = await device.control.rpc(0x1234, 1, new Uint8Array([1, 2]));
+await device.control.consoleWrite("iris status");
+await client.close();
+```
+
+`requestPort()` 默认过滤 VID/PID `303a:4002`，可传入其他过滤器。UART/JTAG 可以配置：
+
+```ts
+const client = new IrisClient({
+  serialOptions: { baudRate: 115200, signals: "preserve" },
+});
+const port = await client.requestPort([]);
+```
+
+默认 `signals: "cdc"` 设置 DTR=true、RTS=false，不执行下载复位序列。不同系统和板级电路的打开行为仍需真机验证。
+
+控制和数据端口通过 HELLO 的角色、设备身份、boot ID 和 owner 绑定校验。选错端口会失败；不会根据 VID/PID 或端口顺序猜测配对。一个 client 对应一台设备；多设备使用多个 client。
+
+`device.info` 可保留最后观察到的身份；在线状态请使用 `device.connected`、`device.hasLink("data")`。64 位值使用 `bigint`，JSON 输出时由应用转换为字符串。
+
+## 文件与 NAND
+
+```ts
+const { volumes } = await device.files.volumes();
+for await (const entry of device.files.list("nand", "ideas")) {
+  console.log(entry.name, entry.size); // size: bigint
+}
+
+const abort = new AbortController();
+await device.files.write("nand", "example.bin", file, {
+  overwrite: false,
+  signal: abort.signal,
+  onProgress: ({ bytes, total }) => console.log(bytes, total),
+});
+
+// 流式读取，适合大文件。
+for await (const chunk of device.files.read("nand", "example.bin")) {
+  await consume(chunk);
+}
+
+// 便捷接口默认最多缓存 32 MiB。
+const blob = await device.files.readBlob("nand", "example.bin");
+await device.files.mkdir("nand", "my-directory");
+await device.files.rename("nand", "example.bin", "renamed.bin");
+await device.files.delete("nand", "renamed.bin");
+```
+
+路径为卷内规范相对路径。`nand` 卷由 Vibe Mode 注册，通用 SDK 不包含 NAND 驱动。此 API 访问文件系统，不支持 NAND 物理页、OOB 或坏块表操作。
+
+上传接受 `Blob`、`File`、`Uint8Array`，或提供准确 `totalSize: bigint` 的 `AsyncIterable<Uint8Array>`。写入使用 SHA-256 提交，可通过 `ifMatch: bigint` 携带 etag。丢失写入回执时，仅在同一 Session 的 WRITE_STATUS 确认偏移后继续；不会把旧文件句柄迁移到重连后的 Session。
+
+## `.irisfw` 与安装
+
+```ts
+import { inspectIrisFw } from "esp-iris-tools/bundle";
+import { UpdateWorkflow } from "esp-iris-tools";
+
+// file 为用户选择的 File。签名包提供 SPKI PEM 或 P-256 CryptoKey。
+const bundle = await inspectIrisFw(file, {
+  trustedPublicKey: pemOrCryptoKey, // 无签名包应省略
+  signal: abort.signal,
+});
+
+console.log(bundle.components); // 可审阅的、只读的更新计划
+
+const workflow = new UpdateWorkflow(client);
+const result = await workflow.install(bundle, {
+  signal: abort.signal,
+  onStage: stage => console.log(stage),
+  onProgress: progress => console.log(progress),
+});
+console.log(result.verified); // 只有完成新 boot、HEALTHY、固件身份和 inventory 验收才为 true
+```
+
+预检校验 ZIP 根目录成员、重复名称、展开大小、严格 JSON、组件边界、SHA-256、ESP 镜像身份和可选 P-256 签名。签名针对原始 manifest 字节；DER 签名转换后交给 Web Crypto 验证。有签名但无信任密钥，或配置密钥却提供无签名包，都会拒绝。
+
+限制对齐 Python 实现：压缩包/展开总量 32 MiB、最多 16 个成员、最多 8 个组件、每组件 16 MiB、manifest 3072 字节。ZIP 解析额外拒绝符号链接和重叠成员。使用有界分块解压；解析后保留经验证的组件快照供传输，不接受调用者伪造或复制的计划对象。`IrisFwBundle` 在当前 JS realm 内有效，不能直接通过 JSON 或 structured clone 传给另一个 Worker。
+
+`device.systemUpdate.transfer(bundle)` 是较低层的传输 API，要求已连接 Recovery 数据链路。其 `completion` 为 `commit-response`、`device-status` 或 `unknown`，**都不等于重启后验收通过**。完整安装使用 `UpdateWorkflow`。
+
+默认重连先尝试此前明确选择的串口对象。构造 `IrisClient` 时可提供 `onPortSelection(request)`：旧端口持续不可用时，SDK 调用它，应用显示按钮，在用户点击时调用 `requestPort()`，并返回选中的 `SerialPort`。`request` 包含角色、原设备 ID、上次 boot、错误原因和取消信号。该交互独立于正在运行的安装任务，示例页面已实现。
+
+`client.reconnect()` 支持 `onPortSelection` 覆盖、`selectionDelayMs` 和整体 `timeoutMs`。取消、关闭 client 或超时会取消等待；迟到的选择结果不会被打开。新端口仍必须通过设备身份、链路角色和 boot 校验，选错设备不会获得 owner 绑定。`getPorts()` 不会被用于盲扫或猜测设备。
+
+应用仍可为工作流传入完整的 `reconnect` 回调，以接入自己的连接管理。OTA/系统更新的 `healthTimeoutMs` 统一覆盖重连、HEALTHY 等待及验收查询，不会在每一步重新计时。已发送的更新不会自动重放。
+
+产品后端负责 Flash 写入授权、分区策略和实际提交。此 SDK 不实现 ROM 下载协议或设备端 Flash 驱动。浏览器签名预检不等于设备端强制签名策略。
+
+## Mosaico / Vibe Mode
+
+```ts
+import { MosaicoClient } from "esp-iris-tools/mosaico";
+
+const mosaico = new MosaicoClient(client);
+await mosaico.enterRecovery();
+// 如需文件/在线更新，切换后连接或重新连接数据端口。
+await client.reconnect({ data: true });
+await mosaico.install(bundle);
+
+// 在 Vibe Mode 中，暂存、启动 NAND 安装并完成最终验收。
+const result = await mosaico.installViaNand(unsignedBundle, {
+  signal: abort.signal,
+  timeoutMs: 180000,
+  onStage: stage => console.log(stage),
+  onInventory: inventory => console.log(inventory),
+});
+console.log(result.verified, result.evidence);
+
+// 已有 NAND 文件时：传入匹配的已检查 bundle，再启动并验收。
+await mosaico.installFromNandAndVerify(manifestPath, unsignedBundle);
+
+// 低层入口保留：只提交启动请求，不等待安装结果。
+const accepted = await mosaico.installFromNand(manifestPath);
+```
+
+默认检查 `esp-mosaico/v2`、`esp-mosaico`、`esp32s31`、Recovery ABI 2 及已知 layout ID；可在构造时传入明确的其他兼容性契约。产品 RPC 包括进入 Recovery、运行已安装应用（`runApplication()`）、从 NAND manifest 启动安装。
+
+`stageBundle()` 将组件先写入 `system-update/<manifest hash>/`，最后发布 manifest，不自动开始安装。当前 NAND 路径只接受无签名包，避免把主机验签误当成设备 NAND 安装后端的验签。在线安装和 NAND 暂存/安装是独立操作。
+
+`installFromNandAndVerify()` 在启动前读取 NAND 中的实际 manifest 和组件，确认与已检查包一致，然后仅发送一次启动 RPC。它观察新增的成功 inventory 记录，并核对重启后的同一设备、新 boot、HEALTHY、固件身份、ELF SHA、布局及 bootloader 哈希。已有旧成功记录不会被当作新安装的证据；失败记录会抛出 `DeviceError`；无法确定结果时抛出 `OutcomeUnknownError`。
+
+当前设备 RPC 不提供 NAND live writer 进度或启动操作 ID。因此 SDK 提供阶段和 inventory 观察，不显示虚构的百分比。`evidence` 为 `observed-commit-and-target`（重启前观察到了提交）或 `new-commit-and-target`（快速重启后观察到新增提交）；后者验证目标状态和新记录，不能证明 RPC 与设备生成的操作 ID 存在协议级绑定。未进入 prepare 就失败的任务也可能只能报告结果未知。取消主机等待不会取消设备已经启动的 NAND 任务。
+
+## 单镜像 OTA 的完整验收
+
+```ts
+import { OtaWorkflow } from "esp-iris-tools";
+
+const result = await new OtaWorkflow(client).install(applicationBin, {
+  executionMode: "recovery", // 默认；也可选择 application 在当前应用中执行
+  signal: abort.signal,
+  onStage: stage => console.log(stage),
+  onProgress: progress => console.log(progress),
+});
+console.log(result.verified);
+```
+
+工作流在写入前检查镜像、芯片、产品契约和 project-name 限制，默认进入 Recovery 后传输。收到 END 回执或 device-job 证据后请求重启；若回执因重启丢失，则只观察，不重新提交。只有同一设备的新 boot、目标 project/version/ELF SHA、HEALTHY 和健康 crash 状态全部通过才返回 `verified: true`。较低层 `device.ota.transfer()` 继续只返回传输回执。
+
+## 完整画面与音频播放
+
+```ts
+import { Channel } from "esp-iris-tools";
+import { drawImageFrame, imageToPng, MediaAudioPlayer, MediaFormat } from "esp-iris-tools/media";
+
+for await (const frame of device.media.frames(Channel.SCREEN, {}, { signal: abort.signal })) {
+  await drawImageFrame(canvas, frame);
+}
+
+const snapshot = await device.media.screenshot({}, { path: "auto" });
+const png = await imageToPng(snapshot);
+
+// start() 要直接从用户操作触发，以满足浏览器音频策略。
+const player = new MediaAudioPlayer({ maxBufferedSeconds: 0.5 });
+await player.start();
+try {
+  for await (const chunk of device.media.mirror(Channel.AUDIO,
+    { width: 16000, height: 1, stride: 2, format: MediaFormat.PCM_S16LE },
+    { signal: abort.signal })) {
+    await player.write(chunk, abort.signal);
+  }
+} finally {
+  await player.close();
+}
+```
+
+`frames()` 按协商的完整画面几何信息组装 raw scanline tiles。遇到 frame ID 切换、序列缺口或丢弃计数变化会丢弃未完成帧，避免混帧。默认原始帧上限 16 MiB。`mirror()` 保留分块 API，并将 CREDIT 和 STOP 绑定到精确的 stream ID。
+
+`drawImageFrame()` / `decodeImage()` 支持 little-endian RGB565、RGB888、PNG 和 JPEG，包括行 padding。压缩图像先检查尺寸再交给浏览器解码；默认最多 4M 像素。`imageToPng()` 可导出截图。截图自动优先 data，只有无适用 data 链路时选 control；`path` 可强制选择。截图前需停止活跃 screen mirror。
+
+音频描述使用 width=采样率、height=声道数、stride=交错采样帧字节数。PCM_S16LE 直接转换为 Web Audio；OPUS 使用浏览器原生 WebCodecs，每个 Iris DATA 必须是一个完整 raw Opus packet，不接受 Ogg 容器。运行时检查解码配置支持；PCM 支持 1–8 声道，Opus 支持 mono/stereo。播放队列有时间和节点数量上限，丢包/换流时清理旧缓存；关闭播放器释放 sources、decoder 和自建 AudioContext。浏览器不支持 Opus 或禁止自动播放时会明确报错。
+
+## 其他服务
+
+| API | 能力 |
+| --- | --- |
+| `device.control.job(id, { cancel })` | 查询或取消设备 job |
+| `device.control.taskMemory()` | FreeRTOS task 栈余量 |
+| `device.control.syncClock()` | 单次单调时钟同步估计；不在后台强制轮询 |
+| `device.control.restart()` | 请求计划重启 |
+| `device.media.screenshot()` | 截图对象读取及整体 CRC32 校验 |
+| `device.media.mirror(channel, description, options)` / `.frames(...)` | 带 credit 背压的媒体分块 / 完整画面 |
+| `device.ota.transfer(image)` / `OtaWorkflow.install(image)` | 单应用镜像传输 / 完整重启验收 |
+| `device.crash.metadata()` / `device.crash.read()` | 崩溃元数据及 core dump 分块读取 |
+
+消费者提前退出媒体迭代器时停止流；等待数据期间需要即时中止时使用传入的 AbortSignal。core dump 解码、历史日志数据库和 Gateway HTTP/审计功能不属于浏览器通信 SDK。
+
+## 错误与生命周期
+
+- `ProtocolError`：帧、响应或元数据不合法。
+- `DeviceError`：设备返回的错误码。
+- `FileServiceError.status`：文件协议的状态码，如 BUSY、NO_SPACE。
+- `OutcomeUnknownError`：请求可能已执行，结果需要查询或重连验收；不要自动重新提交。
+- `IrisError.code`：连接、授权、能力、超时及资源限制等。
+
+大多数操作接受 `AbortSignal`。取消会停止后续发送并尽力释放服务资源，不回滚已经写入 Flash 的内容。连接关闭会终止 pending 请求；排队中的 mutation 不会继续发送。裸 RPC 不会自动重试。已确认状态的 FILE/OTA/System Update 偏移恢复是服务协议允许的特例。
+
+SDK 同步分发事件，用户回调应保持短小。原始 console 字节在握手前即可接收；`raw` 事件提供 offset 和接收时间，应用应在身份确定后自行关联。页面销毁、暂停或操作结束时调用 `client.close()`；浏览器后台挂起不保证持续连接。
+
+## 分层和依赖
+
+| 层 | 模块 | 职责 |
+| --- | --- | --- |
+| L1 | `transport` | Web Serial 和字节流生命周期 |
+| L2 | `protocol` | 帧、COBS、CRC32、TLV、console 记录 |
+| L3 | `session` | 握手、owner、序列号、请求匹配、流控 |
+| L4 | `services` | RPC、FILE、OTA、System Update、媒体等协议 |
+| L5 | `device`、`client` | 双链路配对、能力路由、显式连接与重连 |
+| L6 | `workflows`、`extensions/mosaico` | 跨 boot 验收及产品流程 |
+| L7 | `examples/browser`、使用方页面 | 用户授权、展示和操作入口 |
+
+运行时依赖为 `fflate` 和 `@noble/hashes`。核心入口不导入 ZIP 解压器；只在 bundle 入口使用。Web Serial、Streams、Web Crypto、Canvas、Web Audio、WebCodecs 使用浏览器原生 API，未增加运行时依赖。包提供 `esp-iris-tools`、`/protocol`、`/bundle`、`/mosaico`、`/media` 五个 ESM 入口，无 Node polyfill。
+
+## 开发和验证
+
+```sh
+pnpm install --frozen-lockfile
+pnpm check
+pnpm dev
+
+# 首次运行浏览器测试时安装对应 Chromium。
+pnpm exec playwright install chromium --only-shell
+pnpm test:browser
+```
+
+- 构建：`tsdown@0.23.7`，生成 ESM 和类型声明。
+- 示例：`vite@8.3.6`。
+- 单元测试：`vitest@5.1.0`。
+- `tsc --noEmit` 仅用于静态类型检查，不用于构建产物。
+- Playwright 验证真实 Chromium 中的模拟串口、RPC、文件上传/下载、安装中重新授权和取消、包预检、PNG/JPEG 渲染及原生 PCM/Opus 播放。
+- 协议测试使用 ESP-Iris 原始 golden vectors；签名样例由 Python zipfile/cryptography 生成，并经过参考加载器验证。
+
+自动化测试使用模拟设备，不能替代真机结果。当前环境未发现 `/dev/serial/by-id` 设备，未运行物理板卡烧录。硬件验收仍需逐项执行并记录实际结果：
+
+| 检查项 | 预期结果 | 当前证据 |
+| --- | --- | --- |
+| Windows / macOS / Linux 串口打开、DTR/RTS | 不意外复位，正确区分 control/data | 待真机验证 |
+| 多设备选择、拔插、USB 重新枚举 | 只绑定目标身份，重新授权后继续观察 | 浏览器模拟验证通过；硬件待验证 |
+| NAND 文件上传/下载 | SHA-256 一致，取消后资源释放 | 模拟协议验证通过；硬件待验证 |
+| NAND / OTA / System Update 安装 | 新 boot + 目标身份 + HEALTHY + 对应验收证据 | 模拟协议验证通过；硬件待验证 |
+| 截图、持续媒体、音频、吞吐与长时间运行 | 有界内存、无混帧、无错误会话恢复 | Chromium 编解码/播放通过；设备流待验证 |
+
+真机验证应使用明确选择的测试板和可启动固件；`tests/fixtures/*.irisfw` 是非启动合成数据，不能用于物理烧录。
+
+## 来源与许可证
+
+协议、布局及测试向量参考 [ESP-Iris](https://github.com/esp-mosaico/esp-mosaico-utils/tree/main/ESP-Iris)，Apache-2.0。参考规范摘要记录在 `NOTICE`。Mosaico 产品契约与底层 Iris 能力分离，未包含私有固件实现或生成的固件二进制。
