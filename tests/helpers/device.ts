@@ -17,6 +17,7 @@ export class MockDevice implements ByteTransport {
   onRequest?: (frame: Frame, device: MockDevice) => Promise<boolean> | boolean;
   files = new Map<string, Uint8Array>(); incoming = new Map<number, { path: string; data: Uint8Array; total: bigint; state: number }>();
   readStreams = new Map<number, Uint8Array>(); nextStream = 100; committedHash?: Uint8Array;
+  directories = new Set<string>(); listings = new Map<number, [string, { directory: boolean; size: number }][]>();
   operationId = new Uint8Array(16); updatePhase = 0; activeComponent = 0; updateReceived = 0; componentCount = 0; completed = 0;
   private sequences = new Map<number, number>(); private queue: Uint8Array[] = []; private wake?: () => void;
   private decoder: ConsoleDecoder | FrameDecoder; private started = false;
@@ -103,7 +104,21 @@ export class MockDevice implements ByteTransport {
       const bytes = this.readStreams.get(f.streamId)!; const offset = r.u64(), max = r.u16(); r.u16();
       this.reply(f, F.DATA, new Writer().u32(0).u64(offset).u64(BigInt(bytes.length)).bytes(bytes.subarray(Number(offset), Number(offset) + max)).finish());
     } else if (f.type === F.CLOSE) this.reply(f, F.CLOSE_RESPONSE, new Uint8Array(4));
-    else if (f.type === F.MKDIR) { path(); this.reply(f, F.MKDIR_RESPONSE, this.metadata(0)); }
+    else if (f.type === F.MKDIR) { this.directories.add(path()); this.reply(f, F.MKDIR_RESPONSE, this.metadata(0)); }
+    else if (f.type === F.DELETE) { const name = path(); this.files.delete(name); this.directories.delete(name); this.reply(f, F.DELETE_RESPONSE, new Uint8Array(4)); }
+    else if (f.type === F.LIST_OPEN) {
+      const prefix = path().replace(/\/?$/, "/"), children = new Map<string, { directory: boolean; size: number }>();
+      for (const name of this.directories) if (name.startsWith(prefix)) children.set(name.slice(prefix.length).split("/")[0]!, { directory: true, size: 0 });
+      for (const [name, data] of this.files) if (name.startsWith(prefix)) {
+        const [head, ...rest] = name.slice(prefix.length).split("/"); children.set(head!, { directory: rest.length > 0, size: rest.length ? 0 : data.length });
+      }
+      const id = this.nextStream++; this.listings.set(id, [...children]);
+      this.reply(f, F.LIST_OPENED, new Writer().u32(0).u32(id).finish(), id);
+    } else if (f.type === F.LIST_NEXT) {
+      const items = this.listings.get(f.streamId)!, item = items.shift(), page = new Writer().u16(0).u8(items.length ? 0 : 1).u8(item ? 1 : 0);
+      if (item) { const name = utf8.encode(item[0]); page.u8(item[1].directory ? 2 : 1).u8(name.length).u16(0).u64(BigInt(item[1].size)).u64(123n).u64(456n).bytes(name); }
+      this.reply(f, F.LIST_DATA, page.finish());
+    }
   }
   update(f: Frame) {
     const r = new Reader(f.payload);

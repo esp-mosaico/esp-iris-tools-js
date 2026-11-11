@@ -1,30 +1,180 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ESP-Iris Tools</title></head>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ESP-Iris Tools · 浏览器设备工作台</title>
+</head>
 <body>
-  <header><span class="brand">ESP-Iris Tools</span><span>浏览器设备工作台</span></header>
-  <main>
-    <h1>连接设备，查看它的状态。</h1>
-    <p>通过 USB 连接运行 Iris 0.2 的设备。先选择控制端口；文件和固件传输还需要数据端口。</p>
-    <section>
-      <h2>连接</h2><p id="support" role="status"></p>
-      <div class="actions"><button id="control">连接控制端口</button><button id="data">连接数据端口</button><button id="disconnect" class="secondary">断开</button><button id="status" class="secondary">读取状态</button></div>
-      <p id="connection">尚未连接</p><pre id="device-info">等待设备</pre>
-      <div id="reselect-panel" hidden><p id="reselect-message" role="status"></p><button id="reselect">重新选择端口</button><button id="reselect-cancel" class="secondary">取消重新连接</button></div>
-    </section>
-    <div class="columns">
-      <section><h2>控制台</h2><pre id="logs" aria-label="设备日志"></pre><div class="actions"><input id="command" aria-label="控制台命令" placeholder="例如 iris status"><button id="send-command">发送</button><button id="clear-logs" class="secondary">清空显示</button></div></section>
-      <section><h2>RPC</h2><label>Service ID<input id="service" value="0x1201"></label><label>Method ID<input id="method" value="2"></label><label>Payload（十六进制）<textarea id="payload" placeholder="留空表示空 payload"></textarea></label><button id="rpc">调用 RPC</button><pre id="rpc-result"></pre></section>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">IR</span><span>ESP-Iris Tools</span></div>
+    <div class="topbar-actions">
+      <span id="link-summary" class="pill">未连接</span>
+      <button id="disconnect" class="ghost" hidden>断开</button>
     </div>
-    <section><h2>文件</h2><div class="actions"><label>卷<input id="volume" value="nand"></label><label>卷内路径<input id="path" placeholder="例如 ideas"></label><button id="volumes" class="secondary">查看卷</button><button id="list">列出目录</button><button id="download" class="secondary">下载文件</button></div>
-      <div class="actions"><input id="upload-file" type="file" aria-label="上传文件"><label class="inline"><input id="overwrite" type="checkbox">覆盖已有文件</label><button id="upload">上传到当前路径</button></div><pre id="file-result"></pre>
+  </header>
+
+  <main>
+    <p id="support" class="banner warn" role="status" hidden></p>
+
+    <section id="connect-card" class="card hero">
+      <h1>在浏览器中连接 ESP-Iris 设备</h1>
+      <p class="lead">用 USB 连接运行 ESP-Iris 0.2 的设备，即可查看日志、浏览文件、安装固件和预览屏幕。不需要安装驱动、Python 或本地网关。</p>
+      <ol class="steps">
+        <li><strong>选择设备串口</strong><span>用 USB 线连接设备，点击下方按钮，在浏览器弹窗中选择设备。</span></li>
+        <li><strong>按需连接数据端口</strong><span>双 CDC 固件会提供第二个串口，连接后可使用文件、固件更新、实时画面和音频。</span></li>
+      </ol>
+      <div class="actions"><button id="connect" class="primary large">选择设备串口</button></div>
+      <p class="hint">连接前请关闭占用串口的工具（如 idf.py monitor、Python Gateway）。不连接设备也可以在“固件更新”中检查更新包。</p>
     </section>
-    <section><h2>安装固件</h2><p>选择 .irisfw，先检查更新包，再安装。设备重启后将重新连接并验证结果。</p>
-      <label>固件包<input id="bundle-file" type="file" accept=".irisfw"></label><label>验证公钥（签名包需要 SPKI PEM）<input id="public-key" type="file" accept=".pem"></label>
-      <div class="actions"><button id="inspect">检查更新包</button><button id="install" disabled>安装已检查的更新包</button><button id="nand-install" disabled>通过 NAND 安装并验收</button><button id="cancel" class="secondary" disabled>取消当前操作</button></div><pre id="bundle-info">尚未选择固件</pre>
+
+    <section id="device-card" class="card device" hidden>
+      <div class="device-heading">
+        <div>
+          <h1 id="device-name"></h1>
+          <p id="device-meta" class="muted"></p>
+          <p id="device-id" class="mono muted"></p>
+        </div>
+        <div class="device-links">
+          <span id="control-link" class="link-state">控制端口</span>
+          <span id="data-link" class="link-state">数据端口</span>
+          <button id="refresh" class="secondary small">刷新状态</button>
+        </div>
+      </div>
+      <dl class="metrics">
+        <div><dt>运行时间</dt><dd id="metric-uptime">—</dd></div>
+        <div><dt>内部内存可用</dt><dd id="metric-internal">—</dd></div>
+        <div><dt>PSRAM 可用</dt><dd id="metric-spiram">—</dd></div>
+        <div><dt>运行状态</dt><dd id="metric-lifecycle">—</dd></div>
+      </dl>
+      <div id="data-step" class="callout" hidden>
+        <div><strong>连接数据端口</strong><span>该设备还提供一个数据串口。连接后可使用文件、固件更新、实时画面和音频；请在弹窗中选择同一设备的另一个串口。</span></div>
+        <button id="data" class="primary">连接数据端口</button>
+      </div>
+      <p id="control-only" class="callout subtle" hidden>该设备只有控制链路：可以使用控制台、RPC 和截图；文件、固件更新和实时画面需要提供数据端口的固件。</p>
+      <div id="offline" class="callout warn" hidden>
+        <div><strong>设备已断开</strong><span>设备可能已重启或被拔出。可以尝试使用已授权的串口重新连接。</span></div>
+        <button id="reconnect" class="primary">重新连接</button>
+      </div>
     </section>
-    <section><h2>单镜像 OTA</h2><label>ESP 应用镜像<input id="ota-file" type="file" accept=".bin"></label><label>写入模式<select id="ota-mode"><option value="recovery">进入 Recovery 后写入</option><option value="application">当前应用直接 OTA</option></select></label><button id="ota-install">OTA 安装并验收</button><pre id="ota-result"></pre></section>
-    <section><h2>画面与音频</h2><div class="actions"><button id="screenshot">获取截图</button><button id="mirror-start">开始画面预览</button><button id="mirror-stop" class="secondary">停止预览</button><button id="audio-start">播放设备音频</button><button id="audio-stop" class="secondary">停止音频</button></div><canvas id="screen" width="320" height="180" aria-label="设备画面"></canvas><p id="media-status" role="status">尚未开始</p></section>
-    <p id="operation" role="status">就绪</p>
-  </main><footer>esp-iris-tools · Web Serial · ESP-Iris 0.2</footer><script type="module" src="./main.ts"></script>
-</body></html>
+
+    <nav class="tabs" role="tablist" aria-label="功能">
+      <button role="tab" id="tab-screen" aria-controls="panel-screen" aria-selected="true">画面</button>
+      <button role="tab" id="tab-console" aria-controls="panel-console" aria-selected="false">控制台</button>
+      <button role="tab" id="tab-files" aria-controls="panel-files" aria-selected="false">文件</button>
+      <button role="tab" id="tab-firmware" aria-controls="panel-firmware" aria-selected="false">固件更新</button>
+      <button role="tab" id="tab-advanced" aria-controls="panel-advanced" aria-selected="false">高级</button>
+    </nav>
+
+    <section id="panel-screen" role="tabpanel" aria-labelledby="tab-screen" class="card panel">
+      <div class="panel-head">
+        <div><h2>屏幕与音频</h2><p class="muted">截图可经控制端口获取；连续画面和音频需要数据端口。</p></div>
+        <div class="actions">
+          <button id="screenshot" class="primary">截图</button>
+          <button id="mirror" class="secondary">开始实时画面</button>
+          <button id="audio" class="secondary">播放设备音频</button>
+          <button id="save-png" class="secondary" disabled>保存为 PNG</button>
+        </div>
+      </div>
+      <div class="screen-stage">
+        <canvas id="screen" width="320" height="180" aria-label="设备画面"></canvas>
+        <p id="screen-placeholder">点击“截图”或“开始实时画面”查看设备屏幕</p>
+      </div>
+      <p id="media-status" class="muted" role="status"></p>
+    </section>
+
+    <section id="panel-console" role="tabpanel" aria-labelledby="tab-console" class="card panel" hidden>
+      <div class="panel-head">
+        <div><h2>控制台</h2><p class="muted">实时显示设备日志；输入命令后按回车发送到设备控制台。</p></div>
+        <div class="actions"><button id="clear-logs" class="secondary small">清空显示</button></div>
+      </div>
+      <pre id="logs" aria-label="设备日志" aria-live="off"></pre>
+      <form id="command-form" class="command">
+        <input id="command" aria-label="控制台命令" placeholder="输入命令，例如 help" autocomplete="off">
+        <button id="send-command" class="primary" type="submit">发送</button>
+      </form>
+    </section>
+
+    <section id="panel-files" role="tabpanel" aria-labelledby="tab-files" class="card panel" hidden>
+      <div class="panel-head">
+        <div><h2>文件</h2><p class="muted">浏览设备注册的逻辑卷，支持上传、下载、新建目录和删除。</p></div>
+        <div class="actions">
+          <label class="inline-field">卷<select id="volume" aria-label="逻辑卷"></select></label>
+          <button id="refresh-files" class="secondary small">刷新</button>
+          <button id="mkdir" class="secondary small">新建目录</button>
+          <label id="upload-button" class="button primary small">上传文件<input id="upload-file" type="file" class="visually-hidden"></label>
+        </div>
+      </div>
+      <nav id="breadcrumb" class="breadcrumb" aria-label="当前路径"></nav>
+      <div class="table-wrap">
+        <table id="file-table">
+          <thead><tr><th>名称</th><th>大小</th><th>修改时间</th><th class="right">操作</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p id="files-empty" class="empty">连接数据端口后显示文件</p>
+      </div>
+    </section>
+
+    <section id="panel-firmware" role="tabpanel" aria-labelledby="tab-firmware" class="card panel" hidden>
+      <div class="panel-head">
+        <div><h2>固件更新</h2><p class="muted">选择 <code>.irisfw</code> 系统更新包或 <code>.bin</code> 应用镜像。文件会先在浏览器中检查，再写入设备；设备重启后自动核对结果。</p></div>
+      </div>
+      <div class="firmware-pick">
+        <label class="dropzone">
+          <strong>选择固件文件</strong><span id="firmware-name">.irisfw 或 .bin，最大 32 MiB</span>
+          <input id="firmware-file" type="file" accept=".irisfw,.bin" class="visually-hidden">
+        </label>
+        <label class="dropzone secondary-zone">
+          <strong>验证公钥（可选）</strong><span id="key-name">签名更新包需要发布者的 SPKI PEM 公钥</span>
+          <input id="public-key" type="file" accept=".pem" class="visually-hidden">
+        </label>
+      </div>
+      <button id="clear-key" class="ghost small" hidden>移除验证公钥</button>
+      <div id="firmware-summary" class="summary" hidden></div>
+      <fieldset id="install-methods" class="methods" hidden><legend>安装方式</legend></fieldset>
+      <div class="actions">
+        <button id="install" class="primary" disabled>安装</button>
+        <span id="install-hint" class="muted"></span>
+      </div>
+      <div id="install-result" hidden></div>
+    </section>
+
+    <section id="panel-advanced" role="tabpanel" aria-labelledby="tab-advanced" class="card panel" hidden>
+      <div class="panel-head"><div><h2>调用 RPC</h2><p class="muted">直接调用设备注册的 RPC 方法，用于调试产品服务。</p></div></div>
+      <form id="rpc-form" class="rpc">
+        <label>Service ID<input id="service" value="0x1201" autocomplete="off"></label>
+        <label>Method ID<input id="method" value="2" autocomplete="off"></label>
+        <label class="wide">Payload（十六进制，可留空）<input id="payload" placeholder="例如 68 69" autocomplete="off"></label>
+        <button id="rpc" class="primary" type="submit">调用 RPC</button>
+      </form>
+      <pre id="rpc-result" class="result" hidden></pre>
+      <h2 class="spaced">设备握手信息</h2>
+      <pre id="device-info" class="result">尚未连接设备</pre>
+    </section>
+  </main>
+
+  <div id="activity" class="activity" role="status" hidden>
+    <div class="activity-body">
+      <span id="operation"></span>
+      <progress id="progress" max="1" hidden></progress>
+    </div>
+    <button id="cancel" class="secondary small" hidden>取消</button>
+    <button id="dismiss" class="ghost small" aria-label="关闭提示" hidden>×</button>
+  </div>
+
+  <div id="reselect-panel" class="dialog-backdrop" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="reselect-title">
+      <h2 id="reselect-title">请重新选择串口</h2>
+      <p id="reselect-message"></p>
+      <p id="reselect-reason" class="muted"></p>
+      <div class="actions end">
+        <button id="reselect-cancel" class="secondary">取消</button>
+        <button id="reselect" class="primary">选择串口</button>
+      </div>
+    </div>
+  </div>
+
+  <footer>esp-iris-tools · Web Serial · ESP-Iris 0.2</footer>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

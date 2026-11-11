@@ -30,19 +30,23 @@ for (const cancel of [false, true]) test(`installation can ${cancel ? "cancel" :
     Object.defineProperty(navigator, "serial", { configurable: true, value: { requestPort: async () => ports[selection++], getPorts: async () => ports } });
     (window as any).evidence = () => ({ wrongClaimed: !!wrong.owner, writes: oldData.frames.filter((f: any) => f.channel === 9 && f.type === 9).length });
   }, { mockModule, protocolModule });
-  await page.locator("#control").click(); await expect(page.locator("#connection")).toContainText("控制端口：已连接");
-  await page.locator("#data").click(); await expect(page.locator("#connection")).toContainText("数据端口：已连接");
-  await page.locator("#bundle-file").setInputFiles(fileURLToPath(new URL("../fixtures/python-unsigned.irisfw", import.meta.url)));
-  await page.locator("#inspect").click(); await expect(page.locator("#install")).toBeEnabled();
+  page.on("dialog", dialog => void dialog.accept());
+  await page.locator("#connect").click(); await expect(page.locator("#control-link")).toHaveText("控制端口 已连接");
+  await page.locator("#data").click(); await expect(page.locator("#data-link")).toHaveText("数据端口 已连接");
+  await page.getByRole("tab", { name: "固件更新" }).click();
+  await page.locator("#firmware-file").setInputFiles(fileURLToPath(new URL("../fixtures/python-unsigned.irisfw", import.meta.url)));
+  await expect(page.locator("#install")).toBeEnabled();
   await page.locator("#install").click(); await expect(page.locator("#reselect-panel")).toBeVisible({ timeout: 15000 });
   if (cancel) {
-    await page.locator("#reselect-cancel").click(); await expect(page.locator("#operation")).toContainText("OutcomeUnknownError");
-    await expect(page.locator("#reselect-panel")).toBeHidden(); await expect(page.locator("#bundle-info")).not.toContainText('"verified": true');
+    await page.locator("#reselect-cancel").click(); await expect(page.locator("#operation")).toContainText("结果未确认");
+    await expect(page.locator("#reselect-panel")).toBeHidden(); await expect(page.locator("#install-result")).toContainText("安装未完成");
   } else {
     await page.locator("#reselect").click(); // Wrong physical device is rejected before owner binding.
     await expect(page.locator("#reselect-panel")).toBeVisible();
+    await expect(page.locator("#reselect-reason")).toContainText("另一台设备");
     await page.locator("#reselect").click();
-    await expect(page.locator("#bundle-info")).toContainText('"verified": true', { timeout: 15000 });
+    await expect(page.locator("#install-result")).toContainText("安装完成并通过验收", { timeout: 15000 });
+    await expect(page.locator("#device-meta")).toContainText("版本 1.2.3");
   }
   expect(await page.evaluate(() => (window as any).evidence())).toEqual({ wrongClaimed: false, writes: 1 });
 });
@@ -65,7 +69,7 @@ test("browser renders raw images and performs native PNG/JPEG encode/decode", as
   expect(result.size).toMatchObject({ width: 8, height: 8, mime: "image/jpeg" }); expect(result.raw).toBe(256);
 });
 test("Web Audio playback is bounded and decodes real Opus packets when supported", async ({ page }) => {
-  await page.goto("/"); await page.locator("h1").click();
+  await page.goto("/"); await page.locator("#connect-card h1").click();
   const result = await page.evaluate(async url => {
     const { MediaAudioPlayer, MediaFormat } = await import(url);
     const player = new MediaAudioPlayer({ maxBufferedSeconds: 0.2 }); await player.start();
