@@ -23,9 +23,9 @@ export class SystemUpdateService {
     check(phase <= 7 && completedComponents <= componentCount, "Invalid System Update status");
     return { operationId, jobId, phase, componentCount, completedComponents, activeComponentId, bytesReceived, bytesTotal, result };
   }
-  status(options: RequestOptions = {}) { return this.sessionStatus(this.getSession("data", Capability.SYSTEM_UPDATE), options); }
+  status(options: RequestOptions = {}) { return this.sessionStatus(this.getSession("any", Capability.SYSTEM_UPDATE), options); }
   async inventory(options: RequestOptions = {}) {
-    const s = this.getSession("control", Capability.SYSTEM_INVENTORY);
+    const s = this.getSession("any", Capability.SYSTEM_INVENTORY);
     const f = await s.request(Channel.SYSTEM_UPDATE, U.INVENTORY, undefined, { ...options, readOnly: true }); const r = response(f, U.INVENTORY_RESPONSE);
     const flags = r.u32(), layoutVersion = r.u32(), bootloader = hex(r.take(32)), table = hex(r.take(32)), lastOperationId = hex(r.take(16)), lastResult = r.i32(); r.end();
     return { flags, layoutVersion, bootloaderSha256: flags & 1 ? bootloader : undefined, partitionTableSha256: flags & 2 ? table : undefined, lastOperationId: flags & 4 ? lastOperationId : undefined, lastResult };

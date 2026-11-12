@@ -9,8 +9,9 @@ import type { ByteTransport } from "../transport/types";
 import { parseHello, type DeviceInfo, type LinkRole } from "./info";
 export interface RequestOptions { timeoutMs?: number; signal?: AbortSignal; streamId?: number; readOnly?: boolean; }
 export interface SessionOptions {
-  role: LinkRole; ownerId: Uint8Array; timeoutMs?: number;
+  role: LinkRole | "auto"; ownerId: Uint8Array; timeoutMs?: number;
   expectedDeviceId?: string; expectedBootId?: bigint; forbiddenSessionId?: number;
+  validateHello?: (info: DeviceInfo) => void;
 }
 interface Pending { resolve(frame: Frame): void; reject(error: unknown): void; channel: number; type: number; }
 export interface SessionEvents {
@@ -27,6 +28,10 @@ export class IrisSession extends Emitter<SessionEvents> {
   state: "negotiating" | "ready" | "closed" = "negotiating";
   private readonly owner: Uint8Array;
   private decoder: ConsoleDecoder | FrameDecoder;
+  private detectedRole?: LinkRole;
+  private detection?: { console: ConsoleDecoder; binary: FrameDecoder; chunks: Uint8Array[]; bytes: number };
+  private probeStart?: ReturnType<typeof setTimeout>;
+  private probeSent = false;
   private writing = new Mutex(); private mutation = new Mutex();
   private pending = new Map<number, Pending>();
   private sequence = new Array<number>(10).fill(0); private received = new Map<number, number>();
@@ -40,14 +45,18 @@ export class IrisSession extends Emitter<SessionEvents> {
   private events: Frame[] = [];
   constructor(readonly transport: ByteTransport, readonly options: SessionOptions) {
     super(); check(options.ownerId.length === 16 && options.ownerId.some(Boolean), "Invalid owner token");
-    check(options.role === "control" || options.role === "data", "Invalid link role");
+    check(options.role === "control" || options.role === "data" || options.role === "auto", "Invalid link role");
     check(options.timeoutMs === undefined || Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 && options.timeoutMs <= 0x7fffffff, "Invalid handshake timeout");
     this.owner = options.ownerId.slice();
     this.decoder = options.role === "control" ? new ConsoleDecoder() : new FrameDecoder();
+    if (options.role === "auto") this.detection = { console: new ConsoleDecoder(), binary: new FrameDecoder(), chunks: [], bytes: 0 };
     this.readyPromise = new Promise((resolve, reject) => { this.readyResolve = resolve; this.readyReject = reject; });
     void this.readyPromise.catch(() => {});
   }
-  get role(): LinkRole { return this.options.role; }
+  get role(): LinkRole {
+    const role = this.options.role === "auto" ? this.detectedRole : this.options.role;
+    check(role !== undefined, "Link role has not been identified"); return role;
+  }
   get ownerId(): Uint8Array { return this.owner.slice(); }
   /** Bounded replay protects initial BOOT/HEALTHY events while the client attaches the session. */
   get recentEvents(): readonly Frame[] { return this.events.slice(); }
@@ -56,10 +65,18 @@ export class IrisSession extends Emitter<SessionEvents> {
     if (!this.started) {
       this.started = true; this.emit("state", "negotiating");
       this.readerTask = this.readLoop();
-      if (this.role === "control") {
-        const probe = () => { if (this.state !== "closed") void this.writeBytes(utf8.encode("iris hello\n")).catch(error => this.close(error)); };
+      const startProbe = () => {
+        if (this.state === "closed" || this.detectedRole === "data") return;
+        const probe = () => {
+          if (this.state === "closed") return;
+          this.probeSent = true;
+          void this.writeBytes(utf8.encode("iris hello\n")).catch(error => this.close(error));
+        };
         probe(); this.probe = setInterval(probe, 2000);
-      }
+      };
+      if (this.options.role === "control") startProbe();
+      // Give the data endpoint's unsolicited HELLO a chance to arrive first.
+      else if (this.options.role === "auto") this.probeStart = setTimeout(startProbe, 250);
     }
     try { return await abortable(this.readyPromise, this.options.timeoutMs ?? 5000, signal); }
     catch (error) { await this.close(error); throw error; }
@@ -68,14 +85,40 @@ export class IrisSession extends Emitter<SessionEvents> {
     try {
       while (this.state !== "closed") {
         const bytes = await this.transport.read(); if (bytes === null) throw new IrisError("DISCONNECTED", "Serial endpoint disconnected");
-        if (this.role === "control") {
-          this.emit("raw", { bytes: bytes.slice(), offset: this.rawOffset, receivedAt: Date.now() }); this.rawOffset += BigInt(bytes.length);
-        }
-        for (const item of this.decoder.feed(bytes)) {
-          if (item instanceof Uint8Array) this.emit("console", item); else await this.handle(item);
+        if (this.detection) {
+          const detection = this.detection;
+          detection.chunks.push(bytes.slice()); detection.bytes += bytes.length;
+          if (detection.bytes > 65536) throw new IrisError("BUFFER_LIMIT", "Port identification exceeded the receive budget");
+          const candidates = [
+            { role: "data" as const, frames: detection.binary.feed(bytes) },
+            { role: "control" as const, frames: detection.console.feed(bytes) },
+          ];
+          const candidate = candidates.find(({ frames }) => frames.some(item => !(item instanceof Uint8Array)
+            && item.channel === Channel.CONTROL && item.type === C.HELLO));
+          if (!candidate) continue;
+          this.detectedRole = candidate.role; this.detection = undefined;
+          clearTimeout(this.probeStart);
+          this.decoder = candidate.role === "control" ? new ConsoleDecoder() : new FrameDecoder();
+          if (candidate.role === "data") {
+            if (this.probe) clearInterval(this.probe);
+            // A late data HELLO may arrive after the console probe. Terminate
+            // that probe's bytes before writing the first binary handshake.
+            if (this.probeSent) await this.writeBytes(Uint8Array.of(0));
+          }
+          for (const chunk of detection.chunks) await this.consume(chunk);
+        } else {
+          await this.consume(bytes);
         }
       }
     } catch (error) { await this.close(error); }
+  }
+  private async consume(bytes: Uint8Array): Promise<void> {
+    if (this.role === "control") {
+      this.emit("raw", { bytes: bytes.slice(), offset: this.rawOffset, receivedAt: Date.now() }); this.rawOffset += BigInt(bytes.length);
+    }
+    for (const item of this.decoder.feed(bytes)) {
+      if (item instanceof Uint8Array) this.emit("console", item); else await this.handle(item);
+    }
   }
   private async handle(frame: Frame): Promise<void> {
     if (this.state === "closed") return;
@@ -84,6 +127,7 @@ export class IrisSession extends Emitter<SessionEvents> {
       if (this.options.expectedDeviceId) check(info.deviceId === this.options.expectedDeviceId, "Device identity mismatch");
       if (this.options.expectedBootId !== undefined) check(info.bootId === this.options.expectedBootId, "Device boot mismatch");
       if (this.options.forbiddenSessionId !== undefined) check(info.sessionId !== this.options.forbiddenSessionId, "Control/data sessions must be distinct");
+      this.options.validateHello?.(info);
       if (this.info) {
         check(info.deviceId === this.info.deviceId && info.bootId === this.info.bootId, "Identity changed on live link");
         if (this.reopenId !== undefined && info.sessionId !== this.reopenId) {
@@ -190,7 +234,7 @@ export class IrisSession extends Emitter<SessionEvents> {
   }
   close(reason: unknown = new IrisError("DISCONNECTED", "Session closed")): Promise<void> {
     if (this.closing) return this.closing;
-    this.state = "closed"; if (this.probe) clearInterval(this.probe);
+    this.state = "closed"; if (this.probe) clearInterval(this.probe); clearTimeout(this.probeStart); this.detection = undefined;
     this.readyReject(reason); for (const p of this.pending.values()) p.reject(reason); this.pending.clear();
     if (this.decoder instanceof ConsoleDecoder) { const tail = this.decoder.finish(); if (tail.length) this.emit("console", tail); }
     this.closing = this.transport.close().catch(() => {});

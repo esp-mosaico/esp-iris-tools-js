@@ -30,25 +30,37 @@ export class IrisClient {
   /** Call directly from a user gesture. No authorization dialog is opened by connect(). */
   requestPort(filters = [{ usbVendorId: 0x303a, usbProductId: 0x4002 }]): Promise<SerialPortLike> { return this.serial.requestPort({ filters }); }
   getPorts(): Promise<SerialPortLike[]> { return this.serial.getPorts(); }
-  connect(port: SerialPortLike, role: LinkRole, signal?: AbortSignal): Promise<IrisDevice> {
+  connect(port: SerialPortLike, role: LinkRole | "auto" = "auto", signal?: AbortSignal): Promise<IrisDevice> {
     const generation = this.generation;
     return this.lifecycle.run(async () => {
       throwIfAborted(signal); check(generation === this.generation, "Connection cancelled");
-      for (const [otherRole, other] of this.ports) check(other !== port || otherRole === role, "A serial port cannot serve both Iris roles");
-      if (this.device.hasLink(role)) await this.device.detach(role);
+      for (const [otherRole, other] of this.ports) {
+        check(other !== port || role === "auto" || otherRole === role, "A serial port cannot serve both Iris roles");
+        if (role === "auto" && other === port && this.device.hasLink(otherRole)) return this.device;
+        if (other === port && this.device.hasLink(otherRole)) await this.device.detach(otherRole);
+      }
+      if (role !== "auto" && this.device.hasLink(role)) await this.device.detach(role);
       const transport = await WebSerialTransport.open(port, this.options.serialOptions);
       try {
         throwIfAborted(signal); check(generation === this.generation, "Connection cancelled");
-        const device = await this.attachTransport(transport, role, signal, generation); this.ports.set(role, port); return device;
+        const device = await this.attachTransport(transport, role, signal, generation);
+        const connectedRole = (["control", "data"] as const).find(r => device.hasLink(r) && device.session(r).transport === transport);
+        check(generation === this.generation && connectedRole, "Connection cancelled");
+        this.ports.set(connectedRole, port); return device;
       } catch (error) { await transport.close().catch(() => {}); throw error; }
     }, signal);
   }
   /** Useful for embedding and deterministic testing; supplied transport ownership transfers to the client. */
-  async attachTransport(transport: ByteTransport, role: LinkRole, signal?: AbortSignal, generation = this.generation): Promise<IrisDevice> {
-    const control = this.device.hasLink("control") ? this.device.session("control") : undefined;
+  async attachTransport(transport: ByteTransport, role: LinkRole | "auto" = "auto", signal?: AbortSignal, generation = this.generation): Promise<IrisDevice> {
     const session = new IrisSession(transport, { role, ownerId: this.owner, timeoutMs: this.options.handshakeTimeoutMs,
-      expectedDeviceId: this.device.info?.deviceId, expectedBootId: role === "data" ? control?.info?.bootId : undefined,
-      forbiddenSessionId: role === "data" ? control?.info?.sessionId : undefined });
+      expectedDeviceId: this.device.info?.deviceId,
+      validateHello: info => {
+        const peerRole = info.role === "data" ? "control" : "data";
+        if (!this.device.hasLink(peerRole)) return;
+        const peer = this.device.session(peerRole).info!;
+        check(info.bootId === peer.bootId, "Device boot mismatch");
+        check(info.sessionId !== peer.sessionId, "Control/data sessions must be distinct");
+      } });
     this.opening.add(session);
     const offs = [session.on("raw", value => this.device.emit("raw", value)), session.on("console", bytes => this.device.emit("console", bytes))];
     session.on("closed", () => offs.forEach(off => off()));
@@ -82,7 +94,9 @@ export class IrisClient {
         if (this.device.connected && options.previousBootId !== undefined && this.device.info?.bootId === options.previousBootId) {
           await delay(100, signal); continue;
         }
-        const role: LinkRole | undefined = !this.device.connected ? "control" : options.data && !this.device.hasLink("data") ? "data" : undefined;
+        let role: LinkRole | undefined;
+        if (options.data && !this.device.hasLink("data")) role = "data";
+        else if (!this.device.connected) role = this.ports.has("data") && !this.ports.has("control") ? "data" : "control";
         if (!role) return this.device;
         let port = this.ports.get(role);
         try {

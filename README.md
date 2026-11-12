@@ -4,8 +4,6 @@
 
 ## 安装与环境
 
-仓库当前提供本地 npm 包；发布后可用 `pnpm add esp-iris-tools` 安装。本地开发使用 `pnpm build`，再用 `pnpm pack` 生成包。
-
 面向支持 Web Serial 的桌面浏览器，使用 HTTPS 或 localhost。部署时检测 `navigator.serial`，不要仅根据浏览器名称判断支持情况。首次选择每个串口需要用户操作和授权，已授权串口可通过 `getPorts()` 访问。嵌入 iframe 时还需由宿主允许 `serial` Permissions Policy。
 
 当前实现使用 **wire version 2**，不支持 Iris 0.1。双 CDC 固件中，控制端口传输文本封装的 Iris 请求及普通日志，数据端口传输二进制帧。USB Serial/JTAG、UART 仅提供控制能力，需要按板级复位电路选择串口信号配置。浏览器与 Python Gateway、串口监视器应轮流占用端口。
@@ -24,20 +22,21 @@ device.on("console", bytes => {
 });
 device.on("connection", event => console.log(event));
 
-// 分别绑定到两个按钮，requestPort() 应直接在用户点击回调中调用。
-controlButton.onclick = async () => {
+// 可先选择任意一个端口，再按需连接同一设备的另一个端口。
+// requestPort() 应直接在用户点击回调中调用。
+connectButton.onclick = async () => {
   const port = await client.requestPort();
-  await client.connect(port, "control");
+  await client.connect(port); // 默认自动识别 control/data
   console.log(await device.control.status());
 };
 
-dataButton.onclick = async () => {
+anotherPortButton.onclick = async () => {
   const port = await client.requestPort();
-  await client.connect(port, "data");
+  await client.connect(port);
 };
 
 const response = await device.control.rpc(0x1234, 1, new Uint8Array([1, 2]));
-await device.control.consoleWrite("iris status");
+if (device.hasLink("control")) await device.control.consoleWrite("iris status");
 await client.close();
 ```
 
@@ -52,9 +51,20 @@ const port = await client.requestPort([]);
 
 默认 `signals: "cdc"` 设置 DTR=true、RTS=false，不执行下载复位序列。不同系统和板级电路的打开行为仍需真机验证。
 
-控制和数据端口通过 HELLO 的角色、设备身份、boot ID 和 owner 绑定校验。选错端口会失败；不会根据 VID/PID 或端口顺序猜测配对。一个 client 对应一台设备；多设备使用多个 client。
+`connect(port)` 默认根据经过帧校验的 HELLO 自动识别角色，不依赖选择框名称或端口顺序。识别期间先监听 data HELLO，必要时发送只读的 `iris hello` 控制探测；未能识别会超时并关闭端口。需要限定角色时仍可使用 `connect(port, "control" | "data")`，选错角色会在 owner 绑定前拒绝。
 
-`device.info` 可保留最后观察到的身份；在线状态请使用 `device.connected`、`device.hasLink("data")`。64 位值使用 `bigint`，JSON 输出时由应用转换为字符串。
+控制和数据端口可以按任意顺序连接，配对仍校验设备身份、boot ID、独立 session ID 和共同 owner。一个 client 对应一台设备；多设备使用多个 client。
+
+| 功能 | 所需链路 |
+| --- | --- |
+| 状态、PING、RPC、job、时钟、重启、crash、inventory、OTA / System Update 状态 | 任一具备对应能力的链路；优先 control |
+| 文本控制台读写 | control |
+| 文件、OTA、System Update、持续媒体 | data |
+| 截图 | 任一具备 SCREEN 能力的链路；默认优先 data |
+
+只连接 data 也可以执行完整 `.irisfw` 安装和重启验收，前提是运行固件及 Recovery 提供对应能力。通用请求在发送前选择链路，不会在请求失败后自动切换链路重放。缺少所需链路或能力时抛出错误。`device.supports(capability, "any" | "control" | "data")` 查询在线链路能力；`device.session("any")` 获取可用 session，显式的 `session("control" | "data")` 仍只返回指定角色。
+
+`device.info` 可保留最后观察到的身份；`device.connected` 表示至少一条链路在线，具体角色使用 `device.hasLink("control" | "data")` 判断。64 位值使用 `bigint`，JSON 输出时由应用转换为字符串。
 
 ## 文件与 NAND
 
@@ -118,7 +128,7 @@ console.log(result.verified); // 只有完成新 boot、HEALTHY、固件身份�
 
 默认重连先尝试此前明确选择的串口对象。构造 `IrisClient` 时可提供 `onPortSelection(request)`：旧端口持续不可用时，SDK 调用它，应用显示按钮，在用户点击时调用 `requestPort()`，并返回选中的 `SerialPort`。`request` 包含角色、原设备 ID、上次 boot、错误原因和取消信号。该交互独立于正在运行的安装任务，示例页面已实现。
 
-`client.reconnect()` 支持 `onPortSelection` 覆盖、`selectionDelayMs` 和整体 `timeoutMs`。取消、关闭 client 或超时会取消等待；迟到的选择结果不会被打开。新端口仍必须通过设备身份、链路角色和 boot 校验，选错设备不会获得 owner 绑定。`getPorts()` 不会被用于盲扫或猜测设备。
+`client.reconnect()` 支持 `onPortSelection` 覆盖、`selectionDelayMs` 和整体 `timeoutMs`。默认恢复任一链路，只选择过 data 时会直接恢复 data；`data: true` 要求 data 在线，不要求先恢复 control。取消、关闭 client 或超时会取消等待；迟到的选择结果不会被打开。新端口仍必须通过设备身份、链路角色和 boot 校验，选错设备不会获得 owner 绑定。`getPorts()` 不会被用于盲扫或猜测设备。
 
 应用仍可为工作流传入完整的 `reconnect` 回调，以接入自己的连接管理。OTA/系统更新的 `healthTimeoutMs` 统一覆盖重连、HEALTHY 等待及验收查询，不会在每一步重新计时。已发送的更新不会自动重放。
 
@@ -230,6 +240,8 @@ try {
 - `FileServiceError.status`：文件协议的状态码，如 BUSY、NO_SPACE。
 - `OutcomeUnknownError`：请求可能已执行，结果需要查询或重连验收；不要自动重新提交。
 - `IrisError.code`：连接、授权、能力、超时及资源限制等。
+
+缺少数据链路时需要 data 的操作抛出 `DATA_UNAVAILABLE`；只有 data 时调用文本控制台抛出 `CONTROL_UNAVAILABLE`；在线链路未提供所需能力时抛出 `NOT_SUPPORTED`。
 
 大多数操作接受 `AbortSignal`。取消会停止后续发送并尽力释放服务资源，不回滚已经写入 Flash 的内容。连接关闭会终止 pending 请求；排队中的 mutation 不会继续发送。裸 RPC 不会自动重试。已确认状态的 FILE/OTA/System Update 偏移恢复是服务协议允许的特例。
 

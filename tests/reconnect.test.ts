@@ -52,3 +52,30 @@ it("bounds user selection by the overall reconnect deadline", async () => {
   await expect(client.reconnect({ timeoutMs: 20, onPortSelection: request => { signal = request.signal; return new Promise(() => {}); } })).rejects.toMatchObject({ code: "RECONNECT_TIMEOUT" });
   expect(signal?.aborted).toBe(true);
 });
+it("remembers an automatically detected data port and reconnects without requesting control", async () => {
+  const client = new IrisClient(); clients.push(client);
+  const old = new Port(new MockDevice("data")); await client.connect(old);
+  const boot = client.device.info!.bootId;
+  await client.device.close(); old.unavailable = true;
+  const next = new MockDevice("data"); next.bootId++;
+  await client.reconnect({ previousBootId: boot, timeoutMs: 2000, selectionDelayMs: 0,
+    onPortSelection: async request => { expect(request.role).toBe("data"); return new Port(next); } });
+  expect(client.device.connected).toBe(true); expect(client.device.hasLink("control")).toBe(false);
+  expect((await client.device.control.status()).role).toBe("data");
+});
+it("reconnect({ data: true }) accepts an existing data link without selecting control", async () => {
+  const client = new IrisClient(); clients.push(client);
+  await client.connect(new Port(new MockDevice("data")));
+  await expect(client.reconnect({ data: true, timeoutMs: 100, onPortSelection: async () => { throw new Error("Unexpected selection"); } })).resolves.toBe(client.device);
+});
+it("keeps both remembered roles when auto-detecting data after control", async () => {
+  const client = new IrisClient(); clients.push(client);
+  const control = new Port(new MockDevice("control")), data = new Port(new MockDevice("data"));
+  await client.connect(control); await client.connect(data);
+  await client.connect(data); expect(data.opens).toBe(1);
+  await client.device.close(); control.unavailable = data.unavailable = true;
+  const next = new MockDevice("control"); next.bootId++;
+  await client.reconnect({ timeoutMs: 2000, selectionDelayMs: 0,
+    onPortSelection: async request => { expect(request.role).toBe("control"); return new Port(next); } });
+  expect(client.device.hasLink("control")).toBe(true);
+});

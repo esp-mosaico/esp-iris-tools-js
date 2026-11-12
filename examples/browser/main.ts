@@ -1,8 +1,8 @@
-import { Capability, Channel, IrisClient, OtaWorkflow, TlvTag, UpdateWorkflow, type FileMetadata, type IrisDevice, type PortSelectionRequest, type SerialPortLike } from "../../src/index";
-import { CHIP_TARGETS, inspectFirmware, inspectIrisFw, type FirmwareImage, type IrisFwBundle } from "../../src/bundle";
-import { MosaicoClient } from "../../src/extensions/mosaico";
-import { hex, unhex } from "../../src/protocol";
-import { drawImageFrame, MediaAudioPlayer, MediaFormat, type ImageFrame } from "../../src/media";
+import { Capability, Channel, IrisClient, OtaWorkflow, TlvTag, UpdateWorkflow, type FileMetadata, type IrisDevice, type PortSelectionRequest, type SerialPortLike, type SessionRoute } from "esp-iris-tools";
+import { CHIP_TARGETS, inspectFirmware, inspectIrisFw, type FirmwareImage, type IrisFwBundle } from "esp-iris-tools/bundle";
+import { MosaicoClient } from "esp-iris-tools/mosaico";
+import { hex, unhex } from "esp-iris-tools/protocol";
+import { drawImageFrame, MediaAudioPlayer, MediaFormat, type ImageFrame } from "esp-iris-tools/media";
 import { COMPONENT_KINDS, describeError, firmwareModeLabel, formatBytes, formatTime, formatUptime, lifecycleLabel, stageLabel, toJson, type Message } from "./format";
 import "./style.css";
 
@@ -39,7 +39,7 @@ function createClient(): IrisClient {
   return current;
 }
 const device = () => client.device;
-const supports = (capability: bigint) => { const info = device().info; return !!info && (info.capabilities & capability) === capability; };
+const supports = (capability: bigint, route: SessionRoute = "any") => device().supports(capability, route);
 const isMosaico = () => device().info?.productContract === "esp-mosaico/v2";
 
 // ---- Operation lock and activity bar -------------------------------------------------------
@@ -91,24 +91,20 @@ function pickPort(): Promise<SerialPortLike> {
 async function refreshStatus(signal: AbortSignal) {
   if (device().connected && supports(Capability.STATUS)) status = await device().control.status({ signal });
 }
-button("connect").onclick = () => {
+function connectSelected() {
   if (controller) return;
   const selection = pickPort();
   void run("正在连接设备…", async signal => {
-    await client.connect(await selection, "control", signal);
+    await client.connect(await selection, "auto", signal);
+    dataWanted = device().hasLink("data");
     await refreshStatus(signal);
-    return device().info?.dataAvailable && !device().hasLink("data") ? "设备已连接。连接数据端口后可使用全部功能。" : "设备已连接。";
-  });
-};
-button("data").onclick = () => {
-  if (controller) return;
-  const selection = pickPort();
-  void run("正在连接数据端口…", async signal => {
-    await client.connect(await selection, "data", signal);
-    dataWanted = true;
-    return "数据端口已连接。";
+    return device().hasLink("control") && dataWanted ? "控制端口和数据端口均已连接。"
+      : dataWanted ? "数据端口已连接，可使用文件、固件更新和媒体功能。文本命令需连接控制端口。"
+      : "控制端口已连接，可使用控制台、RPC 和截图。文件、固件更新和持续媒体需连接数据端口。";
   }).then(ok => { if (ok) loadFilesIfVisible(); });
-};
+}
+button("connect").onclick = connectSelected;
+button("data").onclick = connectSelected;
 button("reconnect").onclick = () => {
   void run("正在重新连接…", async signal => {
     await client.reconnect({ signal, data: dataWanted, timeoutMs: 15000 });
@@ -164,12 +160,12 @@ function setLink(id: string, label: string, online: boolean) {
   $(id).classList.toggle("online", online);
 }
 function render() {
-  const d = device(), info = d.info, busy = !!controller, online = d.connected, data = d.hasLink("data");
+  const d = device(), info = d.info, busy = !!controller, online = d.connected, control = d.hasLink("control"), data = d.hasLink("data");
   $("support").hidden = "serial" in navigator && isSecureContext;
   $("support").textContent = "此页面需要支持 Web Serial 的桌面浏览器（如 Chrome、Edge），并通过 HTTPS 或 localhost 打开。";
   $("connect-card").hidden = !!info; $("device-card").hidden = !info; button("disconnect").hidden = !info;
   const summary = $("link-summary");
-  summary.textContent = online ? (data ? "已连接" : "已连接 · 仅控制端口") : info ? "已断开" : "未连接";
+  summary.textContent = online ? (control && data ? "已连接" : data ? "已连接 · 仅数据端口" : "已连接 · 仅控制端口") : info ? "已断开" : "未连接";
   summary.className = `pill ${online ? "online" : info ? "offline" : ""}`;
   button("connect").disabled = busy;
 
@@ -177,10 +173,15 @@ function render() {
     $("device-name").textContent = info.projectName || "ESP-Iris 设备";
     $("device-meta").textContent = [info.appVersion && `版本 ${info.appVersion}`, firmwareModeLabel(info), info.chipTarget, info.boardId].filter(Boolean).join(" · ");
     $("device-id").textContent = `设备 ID ${info.deviceId}`;
-    setLink("control-link", "控制端口", online); setLink("data-link", "数据端口", data);
+    setLink("control-link", "控制端口", control); setLink("data-link", "数据端口", data);
     $("data-link").hidden = !info.dataAvailable && !data;
-    $("data-step").hidden = !online || data || !info.dataAvailable;
-    $("control-only").hidden = !online || info.dataAvailable;
+    $("data-step").hidden = !online || control && data || !data && !info.dataAvailable;
+    button("data").textContent = control ? "连接数据端口" : "连接控制端口";
+    $("remaining-link-title").textContent = control ? "按需连接数据端口" : "按需连接控制端口";
+    $("remaining-link-hint").textContent = control
+      ? "文件、固件更新、实时画面和音频需要数据端口。请选择同一设备的另一个串口，页面会自动识别。"
+      : "当前可使用数据链路支持的功能；如需文本控制台，请选择同一设备的另一个串口，页面会自动识别。";
+    $("control-only").hidden = !control || data || info.dataAvailable;
     $("offline").hidden = online || busy;
     button("data").disabled = busy; button("reconnect").disabled = busy;
     button("refresh").disabled = busy || !online || !supports(Capability.STATUS);
@@ -192,20 +193,20 @@ function render() {
     $("metric-spiram").textContent = current && has(TlvTag.TOTAL_SPIRAM) ? memory(current.freeSpiram, current.totalSpiram) : "—";
     $("metric-lifecycle").textContent = current && has(TlvTag.LIFECYCLE_STATE) ? lifecycleLabel(current.lifecycleState) : "—";
     const { fields: _fields, ...hello } = info;
-    const capabilities = Object.entries(Capability).filter(([, bit]) => (info.capabilities & bit) === bit).map(([name]) => name);
+    const capabilities = Object.entries(Capability).filter(([, bit]) => supports(bit)).map(([name]) => name);
     $("device-info").textContent = toJson({ ...hello, capabilities: capabilities.join(" · ") });
   } else $("device-info").textContent = "尚未连接设备";
 
   // Media
   const streaming = !!videoTask, playing = !!audioTask;
   button("screenshot").disabled = busy || streaming || !online || !supports(Capability.SCREEN);
-  button("mirror").disabled = !streaming && (busy || !data || !supports(Capability.SCREEN | Capability.MIRROR));
+  button("mirror").disabled = !streaming && (busy || !supports(Capability.SCREEN | Capability.MIRROR, "data"));
   button("mirror").textContent = streaming ? "停止实时画面" : "开始实时画面";
-  button("audio").disabled = !playing && (busy || !data || !supports(Capability.AUDIO | Capability.MIRROR));
+  button("audio").disabled = !playing && (busy || !supports(Capability.AUDIO | Capability.MIRROR, "data"));
   button("audio").textContent = playing ? "停止音频" : "播放设备音频";
   // Console and RPC
-  input("command").disabled = button("send-command").disabled = !online;
-  input("command").placeholder = online ? "输入命令，例如 help" : "连接设备后可输入命令";
+  input("command").disabled = button("send-command").disabled = !control;
+  input("command").placeholder = control ? "输入命令，例如 help" : "连接控制端口后可输入文本命令";
   button("rpc").disabled = busy || !online || !supports(Capability.RPC);
   renderFiles(); renderInstall();
 }
@@ -321,7 +322,7 @@ async function loadDirectory(signal: AbortSignal) {
   files.entries = entries; files.truncated = truncated;
 }
 function loadFilesIfVisible() {
-  if ($("panel-files").hidden || !files.stale || !device().hasLink("data") || !supports(Capability.FILE)) return;
+  if ($("panel-files").hidden || !files.stale || !device().hasLink("data") || !supports(Capability.FILE, "data")) return;
   void run("正在读取文件列表…", async signal => {
     const { volumes } = await device().files.volumes({ signal });
     files.volumes = volumes.map(v => v.id); files.volume = files.volumes[0] ?? ""; files.dir = ""; files.entries = [];
@@ -334,7 +335,7 @@ function openDirectory(dir: string) {
   void run("正在读取目录…", loadDirectory).then(ok => { if (!ok) { files.dir = previous; render(); } });
 }
 function renderFiles() {
-  const busy = !!controller, ready = device().hasLink("data") && supports(Capability.FILE) && !files.stale;
+  const busy = !!controller, ready = device().hasLink("data") && supports(Capability.FILE, "data") && !files.stale;
   const select = $<HTMLSelectElement>("volume");
   if ([...select.options].map(o => o.value).join() !== files.volumes.join()) select.replaceChildren(...files.volumes.map(id => el("option", { value: id, textContent: id })));
   select.value = files.volume;
@@ -358,9 +359,9 @@ function renderFiles() {
   $("file-table").querySelector("tbody")!.replaceChildren(...rows);
   const empty = $("files-empty");
   empty.hidden = rows.length > 0 && !files.truncated;
-  empty.textContent = !device().connected ? "连接设备并连接数据端口后显示文件"
+  empty.textContent = !device().connected ? "连接数据端口后显示文件"
     : !device().hasLink("data") ? "文件传输需要数据端口，请先在设备卡片中连接数据端口"
-    : !supports(Capability.FILE) ? "设备固件未提供文件服务"
+    : !supports(Capability.FILE, "data") ? "设备固件未提供文件服务"
     : files.stale ? "正在准备文件列表…"
     : !files.volume ? "设备没有注册可访问的逻辑卷"
     : files.truncated ? "目录项过多，仅显示前 1000 项" : "此目录为空";
@@ -449,9 +450,17 @@ function renderSummary() {
   methods.hidden = false;
 }
 function methodBlocker(): string | undefined {
-  if (installMethod !== "nand" || prepared?.kind !== "bundle") return;
-  if (prepared.bundle.signatureVerified) return "NAND 暂存安装只支持无签名包";
-  if (device().info && !isMosaico()) return "NAND 暂存安装仅适用于 Mosaico 设备";
+  if (!prepared) return;
+  if (installMethod === "nand" && prepared.kind === "bundle") {
+    if (prepared.bundle.signatureVerified) return "NAND 暂存安装只支持无签名包";
+    if (device().info && !isMosaico()) return "NAND 暂存安装仅适用于 Mosaico 设备";
+    if (device().connected && device().info?.firmwareRole !== 2) return "NAND 暂存安装需要先进入 Vibe Mode / Recovery";
+    if (device().hasLink("data") && !supports(Capability.FILE, "data")) return "数据端口未提供文件服务";
+  } else if (device().hasLink("data")) {
+    const enterRecovery = device().info?.firmwareRole !== 2 && (prepared.kind === "bundle" || installMethod === "recovery");
+    if (enterRecovery && !supports(Capability.RPC)) return "设备未提供进入 Recovery 的 RPC 功能";
+    if (!enterRecovery && !supports(prepared.kind === "bundle" ? Capability.SYSTEM_UPDATE : Capability.OTA, "data")) return "数据端口未提供此固件更新功能";
+  }
 }
 function renderInstall() {
   const busy = !!controller, d = device(), blocker = methodBlocker();

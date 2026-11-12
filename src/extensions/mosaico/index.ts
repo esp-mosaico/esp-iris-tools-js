@@ -19,7 +19,7 @@ export class MosaicoClient {
     this.workflow = new UpdateWorkflow(client); this.nandWorkflow = new NandInstallWorkflow(client, compatibility);
   }
   private validate(recovery = false): void {
-    const info = this.client.device.session("control").info!; validateCompatibility(info, this.compatibility);
+    const info = this.client.device.session("any").info!; validateCompatibility(info, this.compatibility);
     if (recovery) check(info.firmwareRole === 2, "This operation requires Vibe Mode/Recovery");
   }
   install(bundle: IrisFwBundle, options: InstallOptions = {}) {

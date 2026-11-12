@@ -19,6 +19,7 @@ export interface DeviceEvents {
   event: { frame: Frame; fields?: ReturnType<typeof decodeTlv>; job?: ReturnType<typeof decodeJob> };
   frame: Frame;
 }
+export type SessionRoute = LinkRole | "any";
 export class IrisDevice extends Emitter<DeviceEvents> {
   private links = new Map<LinkRole, IrisSession>(); private unsubscribers = new Map<LinkRole, (() => void)[]>();
   private lastInfo?: DeviceInfo;
@@ -34,12 +35,19 @@ export class IrisDevice extends Emitter<DeviceEvents> {
     this.ota = new OtaService(get); this.crash = new CrashService(get);
   }
   get info(): DeviceInfo | undefined { return this.links.get("control")?.info ?? this.links.get("data")?.info ?? this.lastInfo; }
-  get connected(): boolean { return this.hasLink("control"); }
+  get connected(): boolean { return this.hasLink("control") || this.hasLink("data"); }
   hasLink(role: LinkRole): boolean { return this.links.get(role)?.state === "ready"; }
-  session(role: LinkRole, capability?: bigint): IrisSession {
-    const s = this.links.get(role);
-    if (!s || s.state !== "ready") throw new IrisError(role === "data" ? "DATA_UNAVAILABLE" : "DISCONNECTED", `${role} link unavailable`);
-    if (capability !== undefined && (s.info!.capabilities & capability) !== capability) throw new IrisError("NOT_SUPPORTED", "Device capability unavailable");
+  supports(capability: bigint, route: SessionRoute = "any"): boolean {
+    const roles: LinkRole[] = route === "any" ? ["control", "data"] : [route];
+    return roles.some(role => this.hasLink(role) && (this.links.get(role)!.info!.capabilities & capability) === capability);
+  }
+  /** Select before sending; a failed request is never replayed on the other link. */
+  session(route: SessionRoute = "any", capability?: bigint): IrisSession {
+    const roles: LinkRole[] = route === "any" ? ["control", "data"] : [route];
+    const ready = roles.map(role => this.links.get(role)).filter((s): s is IrisSession => s?.state === "ready");
+    if (!ready.length) throw new IrisError(route === "data" ? "DATA_UNAVAILABLE" : route === "control" && this.connected ? "CONTROL_UNAVAILABLE" : "DISCONNECTED", `${route} link unavailable`);
+    const s = ready.find(s => capability === undefined || (s.info!.capabilities & capability) === capability);
+    if (!s) throw new IrisError("NOT_SUPPORTED", "Device capability unavailable on the connected links");
     return s;
   }
   async attach(s: IrisSession): Promise<void> {

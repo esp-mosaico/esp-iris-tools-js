@@ -21,8 +21,8 @@
       <h1>在浏览器中连接 ESP-Iris 设备</h1>
       <p class="lead">用 USB 连接运行 ESP-Iris 0.2 的设备，即可查看日志、浏览文件、安装固件和预览屏幕。不需要安装驱动、Python 或本地网关。</p>
       <ol class="steps">
-        <li><strong>选择设备串口</strong><span>用 USB 线连接设备，点击下方按钮，在浏览器弹窗中选择设备。</span></li>
-        <li><strong>按需连接数据端口</strong><span>双 CDC 固件会提供第二个串口，连接后可使用文件、固件更新、实时画面和音频。</span></li>
+        <li><strong>选择任意一个设备串口</strong><span>用 USB 线连接设备，点击下方按钮选择串口。页面会自动识别控制端口或数据端口，无需按顺序连接。</span></li>
+        <li><strong>按需连接另一个端口</strong><span>控制端口提供文本控制台；数据端口提供文件、固件更新、实时画面和音频。两者都可单独使用，均支持 RPC 和状态查询。</span></li>
       </ol>
       <div class="actions"><button id="connect" class="primary large">选择设备串口</button></div>
       <p class="hint">连接前请关闭占用串口的工具（如 idf.py monitor、Python Gateway）。不连接设备也可以在“固件更新”中检查更新包。</p>
@@ -48,7 +48,7 @@
         <div><dt>运行状态</dt><dd id="metric-lifecycle">—</dd></div>
       </dl>
       <div id="data-step" class="callout" hidden>
-        <div><strong>连接数据端口</strong><span>该设备还提供一个数据串口。连接后可使用文件、固件更新、实时画面和音频；请在弹窗中选择同一设备的另一个串口。</span></div>
+        <div><strong id="remaining-link-title">按需连接另一个端口</strong><span id="remaining-link-hint"></span></div>
         <button id="data" class="primary">连接数据端口</button>
       </div>
       <p id="control-only" class="callout subtle" hidden>该设备只有控制链路：可以使用控制台、RPC 和截图；文件、固件更新和实时画面需要提供数据端口的固件。</p>
@@ -68,7 +68,7 @@
 
     <section id="panel-screen" role="tabpanel" aria-labelledby="tab-screen" class="card panel">
       <div class="panel-head">
-        <div><h2>屏幕与音频</h2><p class="muted">截图可经控制端口获取；连续画面和音频需要数据端口。</p></div>
+        <div><h2>屏幕与音频</h2><p class="muted">截图可经任一支持的端口获取；连续画面和音频需要数据端口。</p></div>
         <div class="actions">
           <button id="screenshot" class="primary">截图</button>
           <button id="mirror" class="secondary">开始实时画面</button>

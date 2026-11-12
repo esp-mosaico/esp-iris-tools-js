@@ -16,7 +16,7 @@ export class OtaService {
     const partition = text.decode(r.take(length)); r.end(); check(active <= 1 && progressPermille <= 1000 && received <= total, "Invalid OTA status");
     return { jobId, total, received, progressPermille, active: !!active, result, partition };
   }
-  status(options: RequestOptions = {}) { return this.sessionStatus(this.getSession("data", Capability.OTA), options); }
+  status(options: RequestOptions = {}) { return this.sessionStatus(this.getSession("any", Capability.OTA), options); }
   /** Transfer a single ESP application image. This receipt does not assert post-reboot health. */
   transfer(source: Blob | Uint8Array, options: OtaOptions = {}) {
     return this.operation.run(async () => {

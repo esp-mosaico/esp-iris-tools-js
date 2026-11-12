@@ -27,7 +27,7 @@ export class NandInstallWorkflow {
       const data = bundleData(bundle), relative = nandManifestPath(manifestPath);
       validateDuration(options.timeoutMs ?? 180000);
       check(!bundle.signatureVerified, "NAND installation does not carry a signature to the backend");
-      const device = this.client.device, writer = device.session("control").info!;
+      const device = this.client.device, writerSession = device.session("any"), writer = writerSession.info!;
       check(writer.firmwareRole === 2, "NAND installation requires Vibe Mode/Recovery");
       check(!this.compatibility.chipTarget || this.compatibility.chipTarget === CHIP_TARGETS[bundle.chipId], "Artifact target mismatch");
       const expected = validateCompatibility(writer, { ...this.compatibility, chipTarget: CHIP_TARGETS[bundle.chipId] });
@@ -51,7 +51,7 @@ export class NandInstallWorkflow {
       const before = await device.systemUpdate.inventory({ signal: options.signal });
       if (target.role === 2) check(before.partitionTableSha256 === bundle.targetLayoutSha256, "Recovery update requires the current layout");
       throwIfAborted(options.signal);
-      check(device.session("control").info?.bootId === writer.bootId, "Writer rebooted during NAND preflight");
+      check(writerSession.state === "ready" && device.session(writerSession.role) === writerSession, "Writer rebooted during NAND preflight");
       options.onStage?.("starting");
       try {
         const response = await device.control.rpc(0x1201, 2, utf8.encode(manifestPath), { signal: options.signal, deadlineMs: 5000 });
@@ -63,13 +63,13 @@ export class NandInstallWorkflow {
       try {
         return await withinDeadline(options.timeoutMs ?? 180000, options.signal, async (signal, remaining) => {
           options.onStage?.("waiting-commit"); let observedOperationId: string | undefined;
-          while (device.connected && device.info?.bootId === writer.bootId) {
+          while (writerSession.state === "ready" && device.info?.bootId === writer.bootId) {
             let current: Inventory | undefined;
             try {
               current = await device.systemUpdate.inventory({ signal, timeoutMs: Math.min(5000, remaining()) });
             } catch {
               throwIfAborted(signal);
-              if (!device.connected) break;
+              if (writerSession.state !== "ready") break;
               // Inventory can be temporarily unavailable during Flash work. Do not replay start.
             }
             if (current) {

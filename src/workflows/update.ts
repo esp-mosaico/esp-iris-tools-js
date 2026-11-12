@@ -17,7 +17,7 @@ export class UpdateWorkflow {
       bundleData(bundle); throwIfAborted(options.signal);
       if (options.healthTimeoutMs !== undefined) validateDuration(options.healthTimeoutMs);
       let device = this.client.device;
-      const initial = device.session("control").info!;
+      const initial = device.session("any").info!;
       check(initial.firmwareRole === 1 || initial.firmwareRole === 2, "Unknown firmware role");
       const chipTarget = CHIP_TARGETS[bundle.chipId];
       check(chipTarget && (!options.compatibility?.chipTarget || options.compatibility.chipTarget === chipTarget), "Artifact target mismatch");
@@ -31,7 +31,7 @@ export class UpdateWorkflow {
         catch (error) { if (!(error instanceof OutcomeUnknownError)) throw error; }
         device = await withinDeadline(30000, options.signal, (signal, remaining) => reconnect({ previousBootId: initial.bootId, data: true, timeoutMs: remaining(), signal }));
       }
-      const writer = device.session("control").info!;
+      const writer = device.session("any").info!;
       check(writer.deviceId === initial.deviceId && writer.firmwareRole === 2, "Recovery identity/role mismatch");
       validateCompatibility(writer, expected);
       if (bundle.minimumRecoveryVersion) check(versionAtLeast(writer.appVersion, bundle.minimumRecoveryVersion), "Recovery version is too old or not comparable");

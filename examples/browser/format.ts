@@ -1,5 +1,5 @@
-import { DeviceError, FileServiceError, FileStatus, IrisError, OutcomeUnknownError, ProtocolError, type DeviceInfo } from "../../src/index";
-import { hex } from "../../src/protocol";
+import { DeviceError, FileServiceError, FileStatus, IrisError, OutcomeUnknownError, ProtocolError, type DeviceInfo } from "esp-iris-tools";
+import { hex } from "esp-iris-tools/protocol";
 
 export function formatBytes(value: number | bigint | undefined): string {
   if (value === undefined) return "—";
@@ -76,6 +76,7 @@ const IRIS_CODES: Record<string, string> = {
   TIMEOUT: "设备没有及时响应。如果设备有两个串口，请尝试同一设备的另一个串口。",
   DISCONNECTED: "设备连接已断开。",
   DATA_UNAVAILABLE: "此操作需要先连接数据端口。",
+  CONTROL_UNAVAILABLE: "文本控制台需要连接控制端口。",
   NOT_SUPPORTED: "设备固件未提供此功能。",
   NOT_READY: "设备连接尚未就绪。",
   BUSY: "设备忙，请稍后再试。",
@@ -85,10 +86,10 @@ const IRIS_CODES: Record<string, string> = {
 };
 
 const PROTOCOL_HINTS: [RegExp, string][] = [
-  [/wrong Iris role/, "所选串口的角色不对：第一步请选择控制端口，数据端口在连接后再选择。"],
-  [/serial port cannot serve both/, "这个串口已经作为控制端口连接，请选择同一设备的另一个串口。"],
+  [/wrong Iris role/, "所选串口与本次所需的端口角色不符，请选择同一设备的另一个串口。"],
+  [/serial port cannot serve both/, "这个串口已经连接，请选择同一设备的另一个串口。"],
   [/Device identity mismatch|Different device selected/, "所选串口属于另一台设备。"],
-  [/Device boot mismatch/, "所选串口与控制端口不属于同一次启动，请重新连接设备。"],
+  [/Device boot mismatch/, "所选串口与已连接端口不属于同一次启动，请重新连接设备。"],
   [/Use inspectIrisFw/, "请先检查更新包。"],
   [/Signed bundle requires a trust key/, "这是签名更新包，请先选择发布者的验证公钥。"],
   [/Unsigned bundle rejected/, "该更新包没有签名；如需安装无签名包，请移除验证公钥。"],

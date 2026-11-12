@@ -1,5 +1,5 @@
 export { IrisClient, type ClientOptions, type PortSelectionRequest, type PortSelector, type ReconnectOptions } from "./client";
-export { IrisDevice, type DeviceEvents } from "./device/device";
+export { IrisDevice, type DeviceEvents, type SessionRoute } from "./device/device";
 export { IrisSession, type RequestOptions, type SessionOptions, type SessionEvents } from "./session/session";
 export type { DeviceInfo, LinkRole } from "./session/info";
 export { WebSerialTransport, browserSerial, type SerialOpenOptions } from "./transport/web-serial";

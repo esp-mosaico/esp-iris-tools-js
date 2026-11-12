@@ -70,20 +70,20 @@ export async function acceptBoot(options: AcceptBootOptions): Promise<{ device: 
   try {
     return await withinDeadline(options.timeoutMs, options.signal, async (signal, remaining) => {
       const device = await options.reconnect({ previousBootId: options.previousBootId, data: false, timeoutMs: remaining(), signal });
-      const session = device.session("control"), info = session.info!;
+      const session = device.session("any"), info = session.info!;
       check(info.deviceId === options.deviceId && info.bootId !== options.previousBootId, "Expected the same device with a new boot");
       check(info.firmwareRole === options.role, "Unexpected firmware role after update");
       validateCompatibility(info, options.compatibility);
       if (options.firmware) assertFirmwareIdentity(info, options.firmware);
       while (session.healthyBootId !== info.bootId) {
         throwIfAborted(signal);
-        check(device.session("control") === session, "Session changed while awaiting HEALTHY");
+        check(device.hasLink(session.role) && device.session(session.role) === session, "Session changed while awaiting HEALTHY");
         await delay(Math.min(100, remaining()), signal);
       }
       const before = await device.control.status({ signal, timeoutMs: remaining() });
       await options.inspect?.(device, before, signal, remaining);
       const after = await device.control.status({ signal, timeoutMs: remaining() });
-      check(device.session("control") === session && before.bootId === info.bootId && after.bootId === info.bootId, "Device changed during acceptance");
+      check(device.hasLink(session.role) && device.session(session.role) === session && before.bootId === info.bootId && after.bootId === info.bootId, "Device changed during acceptance");
       validateCompatibility(after, options.compatibility);
       assertHealthyStatus(after);
       if (options.firmware) assertFirmwareIdentity(after, options.firmware);

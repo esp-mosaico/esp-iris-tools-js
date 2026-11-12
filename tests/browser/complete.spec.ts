@@ -3,22 +3,22 @@ import { fileURLToPath } from "node:url";
 const mockModule = "/@fs" + fileURLToPath(new URL("../helpers/device.ts", import.meta.url));
 const protocolModule = "/@fs" + fileURLToPath(new URL("../../src/protocol/index.ts", import.meta.url));
 const mediaModule = "/@fs" + fileURLToPath(new URL("../../src/media/index.ts", import.meta.url));
-for (const cancel of [false, true]) test(`installation can ${cancel ? "cancel" : "complete"} port reauthorization while its operation is running`, async ({ page }) => {
+for (const dataOnly of [false, true]) for (const cancel of [false, true]) test(`${dataOnly ? "data-only" : "dual-link"} installation can ${cancel ? "cancel" : "complete"} port reauthorization while its operation is running`, async ({ page }) => {
   await page.goto("/");
-  await page.evaluate(async ({ mockModule, protocolModule }) => {
+  await page.evaluate(async ({ mockModule, protocolModule, dataOnly }) => {
     const { MockDevice } = await import(mockModule), { Writer } = await import(protocolModule);
-    const oldControl = new MockDevice("control"), oldData = new MockDevice("data"), wrong = new MockDevice("control"), next = new MockDevice("control");
+    const oldControl = new MockDevice("control"), oldData = new MockDevice("data"), wrong = new MockDevice(dataOnly ? "data" : "control"), next = new MockDevice(dataOnly ? "data" : "control");
     wrong.deviceId[15] = 99; wrong.bootId++;
     next.bootId++; next.appVersion = "1.2.3"; next.firmwareRole = 1;
     const inventory = (id: Uint8Array) => new Writer().u32(7).u32(5).bytes(new Uint8Array(32)).bytes(new Uint8Array(32).fill(0x11)).bytes(id).u32(0).finish();
-    oldControl.onRequest = (f: any, d: any) => {
+    (dataOnly ? oldData : oldControl).onRequest = (f: any, d: any) => {
       if (f.channel === 9 && f.type === 14) { d.reply(f, 15, inventory(new Uint8Array(16))); return true; }
       if (f.channel === 0 && f.type === 21) {
         d.reply(f, 21, new Writer().u32(250).finish()); setTimeout(() => { void oldControl.close(); void oldData.close(); }, 10); return true;
       } return false;
     };
     next.onRequest = (f: any, d: any) => { if (f.channel === 9 && f.type === 14) { d.reply(f, 15, inventory(oldData.operationId)); return true; } return false; };
-    const ports = [oldControl, oldData, wrong, next].map(device => ({
+    const ports = (dataOnly ? [oldData, wrong, next] : [oldControl, oldData, wrong, next]).map(device => ({
       readable: null as ReadableStream<Uint8Array> | null, writable: null as WritableStream<Uint8Array> | null, opens: 0,
       async open() {
         if (this.opens++ > 0) throw new DOMException("Port re-enumerated", "NetworkError");
@@ -29,10 +29,15 @@ for (const cancel of [false, true]) test(`installation can ${cancel ? "cancel" :
     let selection = 0;
     Object.defineProperty(navigator, "serial", { configurable: true, value: { requestPort: async () => ports[selection++], getPorts: async () => ports } });
     (window as any).evidence = () => ({ wrongClaimed: !!wrong.owner, writes: oldData.frames.filter((f: any) => f.channel === 9 && f.type === 9).length });
-  }, { mockModule, protocolModule });
+  }, { mockModule, protocolModule, dataOnly });
   page.on("dialog", dialog => void dialog.accept());
-  await page.locator("#connect").click(); await expect(page.locator("#control-link")).toHaveText("控制端口 已连接");
-  await page.locator("#data").click(); await expect(page.locator("#data-link")).toHaveText("数据端口 已连接");
+  await page.locator("#connect").click();
+  if (!dataOnly) {
+    await expect(page.locator("#control-link")).toHaveText("控制端口 已连接");
+    await page.locator("#data").click();
+  }
+  await expect(page.locator("#data-link")).toHaveText("数据端口 已连接");
+  if (dataOnly) await expect(page.locator("#control-link")).toHaveText("控制端口 未连接");
   await page.getByRole("tab", { name: "固件更新" }).click();
   await page.locator("#firmware-file").setInputFiles(fileURLToPath(new URL("../fixtures/python-unsigned.irisfw", import.meta.url)));
   await expect(page.locator("#install")).toBeEnabled();

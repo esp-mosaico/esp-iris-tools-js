@@ -22,7 +22,7 @@ export class OtaWorkflow {
       const firmware = inspectFirmware(image);
       check(firmware.elfSha256.length === 64 && !/^0+$/.test(firmware.elfSha256), "OTA acceptance requires a complete ELF SHA-256");
       let device = this.client.device;
-      const before = device.session("control").info!;
+      const before = device.session("any").info!;
       if (options.healthTimeoutMs !== undefined) validateDuration(options.healthTimeoutMs);
       check(before.firmwareRole === 1 || before.firmwareRole === 2, "Unknown firmware role");
       check(!options.compatibility?.chipTarget || options.compatibility.chipTarget === CHIP_TARGETS[firmware.chipId], "Artifact target mismatch");
@@ -37,7 +37,7 @@ export class OtaWorkflow {
         catch (error) { if (!(error instanceof OutcomeUnknownError)) throw error; }
         device = await withinDeadline(30000, options.signal, (signal, remaining) => reconnect({ previousBootId: before.bootId, data: true, timeoutMs: remaining(), signal }));
       }
-      const writer = device.session("control").info!;
+      const writer = device.session("any").info!;
       check(writer.deviceId === before.deviceId, "Writer device changed");
       if (execution === "recovery") check(writer.firmwareRole === 2, "Expected Recovery writer");
       validateCompatibility(writer, expected);
