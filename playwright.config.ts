@@ -1,5 +1,5 @@
 import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "tests/browser", use: { baseURL: "http://127.0.0.1:4173", browserName: "chromium" },
-  webServer: { command: "./node_modules/.bin/vite examples/browser --host 127.0.0.1 --port 4173 --strictPort", url: "http://127.0.0.1:4173", reuseExistingServer: false },
+  webServer: { command: "pnpm --filter @esp-iris-tools/example-browser exec vite --host 127.0.0.1 --port 4173 --strictPort", url: "http://127.0.0.1:4173", reuseExistingServer: false },
 });

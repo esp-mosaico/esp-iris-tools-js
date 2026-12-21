@@ -4,7 +4,7 @@ const mockModule = "/@fs" + fileURLToPath(new URL("../helpers/device.ts", import
 const protocolModule = "/@fs" + fileURLToPath(new URL("../../src/protocol/index.ts", import.meta.url));
 const mediaModule = "/@fs" + fileURLToPath(new URL("../../src/media/index.ts", import.meta.url));
 for (const dataOnly of [false, true]) for (const cancel of [false, true]) test(`${dataOnly ? "data-only" : "dual-link"} installation can ${cancel ? "cancel" : "complete"} port reauthorization while its operation is running`, async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?lang=zh-CN");
   await page.evaluate(async ({ mockModule, protocolModule, dataOnly }) => {
     const { MockDevice } = await import(mockModule), { Writer } = await import(protocolModule);
     const oldControl = new MockDevice("control"), oldData = new MockDevice("data"), wrong = new MockDevice(dataOnly ? "data" : "control"), next = new MockDevice(dataOnly ? "data" : "control");
@@ -30,18 +30,19 @@ for (const dataOnly of [false, true]) for (const cancel of [false, true]) test(`
     Object.defineProperty(navigator, "serial", { configurable: true, value: { requestPort: async () => ports[selection++], getPorts: async () => ports } });
     (window as any).evidence = () => ({ wrongClaimed: !!wrong.owner, writes: oldData.frames.filter((f: any) => f.channel === 9 && f.type === 9).length });
   }, { mockModule, protocolModule, dataOnly });
-  page.on("dialog", dialog => void dialog.accept());
   await page.locator("#connect").click();
   if (!dataOnly) {
-    await expect(page.locator("#control-link")).toHaveText("控制端口 已连接");
+    await expect(page.locator("#control-link")).toHaveText("已连接");
     await page.locator("#data").click();
   }
-  await expect(page.locator("#data-link")).toHaveText("数据端口 已连接");
-  if (dataOnly) await expect(page.locator("#control-link")).toHaveText("控制端口 未连接");
+  await expect(page.locator("#data-link")).toHaveText("已连接");
+  if (dataOnly) await expect(page.locator("#control-link")).toHaveText("未连接");
   await page.getByRole("tab", { name: "固件更新" }).click();
   await page.locator("#firmware-file").setInputFiles(fileURLToPath(new URL("../fixtures/python-unsigned.irisfw", import.meta.url)));
   await expect(page.locator("#install")).toBeEnabled();
-  await page.locator("#install").click(); await expect(page.locator("#reselect-panel")).toBeVisible({ timeout: 15000 });
+  await page.locator("#install").click();
+  await page.locator("#modal-confirm").click();
+  await expect(page.locator("#reselect-panel")).toBeVisible({ timeout: 15000 });
   if (cancel) {
     await page.locator("#reselect-cancel").click(); await expect(page.locator("#operation")).toContainText("结果未确认");
     await expect(page.locator("#reselect-panel")).toBeHidden(); await expect(page.locator("#install-result")).toContainText("安装未完成");

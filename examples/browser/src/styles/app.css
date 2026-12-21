@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --bg: #f3f6f8;
+    --surface: #ffffff;
+    --surface-muted: #f7fafb;
+    --border: #dde5e9;
+    --border-strong: #c2cfd5;
+    --text: #142229;
+    --text-muted: #556871;
+    --accent: #0b7d88;
+    --accent-hover: #096872;
+    --accent-soft: #e6f4f5;
+  }
+
+  .dark {
+    color-scheme: dark;
+    --bg: #0c1216;
+    --surface: #131c22;
+    --surface-muted: #18232b;
+    --border: #24333d;
+    --border-strong: #344856;
+    --text: #e6eff2;
+    --text-muted: #8ea4b0;
+    --accent: #22b8c3;
+    --accent-hover: #38ccd6;
+    --accent-soft: #10323a;
+  }
+
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family:
+      Inter,
+      system-ui,
+      -apple-system,
+      "Segoe UI",
+      "PingFang SC",
+      "Microsoft YaHei",
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family:
+      ui-monospace,
+      SFMono-Regular,
+      "JetBrains Mono",
+      Menlo,
+      Consolas,
+      "Liberation Mono",
+      monospace;
+  }
+}
+
+.workbench-card {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.workbench-subtle {
+  background-color: var(--surface-muted);
+  border: 1px solid var(--border);
+}
+
+.pixelated {
+  image-rendering: pixelated;
+}

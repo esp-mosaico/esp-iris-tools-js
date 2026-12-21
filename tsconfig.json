@@ -6,5 +6,5 @@
     "resolveJsonModule": true, "skipLibCheck": true, "noEmit": true,
     "types": ["w3c-web-serial", "node"]
   },
-  "include": ["src", "tests", "examples", "*.config.ts"]
+  "include": ["src", "tests", "*.config.ts"]
 }

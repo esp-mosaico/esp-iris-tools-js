@@ -1,0 +1,26 @@
+{
+  "name": "@esp-iris-tools/example-browser",
+  "version": "0.1.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@preact/signals": "^2.12.0",
+    "esp-iris-tools": "workspace:*",
+    "i18next": "^27.2.16",
+    "lucide-preact": "^1.94.0",
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/w3c-web-serial": "catalog:",
+    "tailwindcss": "^4.3.5",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}
