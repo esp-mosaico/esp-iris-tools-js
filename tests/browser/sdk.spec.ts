@@ -1,11 +1,17 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
 const mockModule = "/@fs" + fileURLToPath(new URL("../helpers/device.ts", import.meta.url));
 
+async function skipSplash(page: Page) {
+  await page.locator("#splash-skip").click();
+  await expect(page.locator("#splash-screen")).toBeHidden();
+}
+
 for (const first of ["control", "data"] as const) {
   test(`browser connects ${first} first, enables available functions and transfers files`, async ({ page }) => {
     await page.goto("/?lang=zh-CN");
+    await skipSplash(page);
     await page.evaluate(async ({ url, first }) => {
       const { MockDevice } = await import(url);
       const devices =
@@ -110,6 +116,7 @@ test("permission cancellation leaves the page usable; irisfw preflight runs in b
     }),
   );
   await page.goto("/?lang=zh-CN");
+  await skipSplash(page);
   await page.locator("#connect").click();
   await expect(page.locator("#operation")).toHaveText("未选择串口。");
   await expect(page.locator("#connect")).toBeEnabled();
@@ -140,6 +147,7 @@ test("supports extensible i18n switching, persistence, and live re-translation",
     }),
   );
   await page.goto("/?lang=zh-CN");
+  await skipSplash(page);
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
   await expect(page.locator("#connect-card h1")).toContainText("在浏览器中连接 ESP-Iris 设备");
 
@@ -154,6 +162,7 @@ test("supports extensible i18n switching, persistence, and live re-translation",
 
   // Persists across reload when ?lang query param is absent.
   await page.goto("/");
+  await skipSplash(page);
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await expect(page.locator("#locale-select")).toHaveValue("en");
   await expect(page.locator("#connect")).toHaveText("Select Serial Port");

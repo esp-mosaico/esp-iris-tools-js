@@ -1,10 +1,15 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 const mockModule = "/@fs" + fileURLToPath(new URL("../helpers/device.ts", import.meta.url));
 const protocolModule = "/@fs" + fileURLToPath(new URL("../../src/protocol/index.ts", import.meta.url));
 const mediaModule = "/@fs" + fileURLToPath(new URL("../../src/media/index.ts", import.meta.url));
+async function skipSplash(page: Page) {
+  await page.locator("#splash-skip").click();
+  await expect(page.locator("#splash-screen")).toBeHidden();
+}
 for (const dataOnly of [false, true]) for (const cancel of [false, true]) test(`${dataOnly ? "data-only" : "dual-link"} installation can ${cancel ? "cancel" : "complete"} port reauthorization while its operation is running`, async ({ page }) => {
   await page.goto("/?lang=zh-CN");
+  await skipSplash(page);
   await page.evaluate(async ({ mockModule, protocolModule, dataOnly }) => {
     const { MockDevice } = await import(mockModule), { Writer } = await import(protocolModule);
     const oldControl = new MockDevice("control"), oldData = new MockDevice("data"), wrong = new MockDevice(dataOnly ? "data" : "control"), next = new MockDevice(dataOnly ? "data" : "control");
@@ -75,7 +80,7 @@ test("browser renders raw images and performs native PNG/JPEG encode/decode", as
   expect(result.size).toMatchObject({ width: 8, height: 8, mime: "image/jpeg" }); expect(result.raw).toBe(256);
 });
 test("Web Audio playback is bounded and decodes real Opus packets when supported", async ({ page }) => {
-  await page.goto("/"); await page.locator("#connect-card h1").click();
+  await page.goto("/"); await skipSplash(page); await page.locator("#connect-card h1").click();
   const result = await page.evaluate(async url => {
     const { MediaAudioPlayer, MediaFormat } = await import(url);
     const player = new MediaAudioPlayer({ maxBufferedSeconds: 0.2 }); await player.start();

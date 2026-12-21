@@ -1,9 +1,11 @@
 import { AlertTriangle } from "lucide-preact";
+import { useState } from "preact/hooks";
 import { Sidebar } from "./components/layout/Sidebar";
 import { Topbar } from "./components/layout/Topbar";
 import { ModalHost } from "./components/ui/Dialog";
 import { OperationBar } from "./components/ui/OperationBar";
 import { ReselectDialog } from "./components/ui/ReselectDialog";
+import { SplashScreen } from "./components/ui/SplashScreen";
 import { ToastStack } from "./components/ui/ToastStack";
 import { useI18n } from "./i18n";
 import { activeTab, isSerialSupported } from "./state/workbench";
@@ -16,11 +18,13 @@ import { ScreenView } from "./views/ScreenView";
 
 export function App() {
   const { t } = useI18n();
+  const [showSplash, setShowSplash] = useState(true);
   const tab = activeTab.value;
   const supported = isSerialSupported.value;
 
   return (
     <div class="h-full flex overflow-hidden bg-[var(--bg)] text-[var(--text)]">
+      {showSplash && <SplashScreen onComplete={() => setShowSplash(false)} />}
       <Sidebar />
 
       <div class="flex-1 min-w-0 flex flex-col h-full overflow-hidden">

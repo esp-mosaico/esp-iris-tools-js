@@ -104,3 +104,181 @@
     scroll-behavior: auto !important;
   }
 }
+
+@font-face {
+  font-family: "IrisSplashKai";
+  src: url("../assets/fonts/lxgw-wenkai-splash.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: block;
+}
+
+.splash-calligraphy {
+  font-family:
+    "IrisSplashKai",
+    "Kaiti SC",
+    "STKaiti",
+    "KaiTi",
+    "FangSong",
+    Georgia,
+    serif;
+}
+
+.splash-serif {
+  font-family:
+    "Noto Serif CJK SC",
+    "Songti SC",
+    "STSong",
+    "AR PL UMing CN",
+    "IrisSplashKai",
+    Georgia,
+    serif;
+}
+
+@keyframes splash-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes splash-spin-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes splash-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes splash-ink-reveal {
+  0% {
+    opacity: 0;
+    filter: blur(6px);
+    transform: translateY(12px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+@keyframes splash-couplet-reveal {
+  0% {
+    opacity: 0;
+    filter: blur(5px);
+    transform: translateY(-10px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+@keyframes splash-seal-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.32) rotate(-5deg);
+  }
+  70% {
+    opacity: 0.96;
+    transform: scale(0.96) rotate(0deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes splash-enter-in {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes splash-halo-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.07);
+  }
+}
+
+@keyframes splash-sheen {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  55%,
+  100% {
+    transform: translateX(240%) skewX(-20deg);
+  }
+}
+
+.splash-iris-spin {
+  animation: splash-spin-slow 28s linear infinite;
+}
+
+.splash-armillary-spin {
+  animation: splash-spin-slow 40s linear infinite;
+}
+
+.splash-astrolabe-spin {
+  animation: splash-spin-reverse 58s linear infinite;
+}
+
+.splash-dial-spin {
+  animation: splash-spin-slow 88s linear infinite;
+}
+
+.splash-breathe {
+  animation: splash-breathe 4.4s ease-in-out infinite;
+}
+
+.splash-ink-reveal {
+  animation: splash-ink-reveal 1.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.splash-couplet-reveal {
+  animation: splash-couplet-reveal 1.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.splash-seal-stamp {
+  animation: splash-seal-stamp 0.75s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.splash-enter-in {
+  animation: splash-enter-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.splash-halo-pulse {
+  animation: splash-halo-pulse 3.2s ease-in-out infinite;
+}
+
+.splash-sheen-bar {
+  animation: splash-sheen 4.8s ease-in-out infinite;
+}

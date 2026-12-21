@@ -1,0 +1,4 @@
+lxgw-wenkai-splash.woff2 is a character-subset WOFF2 build of LXGW WenKai Regular
+(Copyright 2021-2024 LXGW / 2020 The Klee Project Authors),
+licensed under the SIL Open Font License, Version 1.1:
+https://scripts.sil.org/OFL
