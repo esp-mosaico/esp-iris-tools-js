@@ -104,11 +104,43 @@ export function bundleTarget(bundle: IrisFwBundle): { role: number; firmware?: F
   return { role: recovery ? 2 : 1, firmware: (recovery ?? bundle.components.find(c => c.kind === "application"))?.firmware };
 }
 
+interface SemVer { major: string; minor: string; patch: string; prerelease?: string[]; }
+
+function parseSemVer(version: string): SemVer | undefined {
+  const match = /^(?:v)?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/.exec(version);
+  if (!match || match[0] !== version) return undefined;
+  const prerelease = match[4]?.split(".");
+  if (prerelease?.some(identifier => /^\d+$/.test(identifier) && identifier.length > 1 && identifier.startsWith("0"))) return undefined;
+  return { major: match[1]!, minor: match[2]!, patch: match[3]!, prerelease };
+}
+
+function compareNumericIdentifiers(a: string, b: string): number {
+  if (a.length !== b.length) return a.length < b.length ? -1 : 1;
+  return a === b ? 0 : a < b ? -1 : 1;
+}
+
+function compareSemVerIdentifiers(a: string, b: string): number {
+  const aNumeric = /^\d+$/.test(a), bNumeric = /^\d+$/.test(b);
+  if (aNumeric && bNumeric) return compareNumericIdentifiers(a, b);
+  if (aNumeric !== bNumeric) return aNumeric ? -1 : 1;
+  return a === b ? 0 : a < b ? -1 : 1;
+}
+
+function compareSemVer(a: SemVer, b: SemVer): number {
+  for (const field of ["major", "minor", "patch"] as const) {
+    const order = compareNumericIdentifiers(a[field], b[field]);
+    if (order !== 0) return order;
+  }
+  const aPrerelease = a.prerelease, bPrerelease = b.prerelease;
+  if (!aPrerelease || !bPrerelease) return aPrerelease ? -1 : bPrerelease ? 1 : 0;
+  for (let i = 0; i < Math.min(aPrerelease.length, bPrerelease.length); i++) {
+    const order = compareSemVerIdentifiers(aPrerelease[i]!, bPrerelease[i]!);
+    if (order !== 0) return order;
+  }
+  return aPrerelease.length === bPrerelease.length ? 0 : aPrerelease.length < bPrerelease.length ? -1 : 1;
+}
+
 export function versionAtLeast(actual: string, required: string): boolean {
-  if (actual === required) return true;
-  const pattern = /^v?(\d+)\.(\d+)\.(\d+)$/;
-  const a = pattern.exec(actual), b = pattern.exec(required);
-  if (!a || !b) return false;
-  for (let i = 1; i <= 3; i++) if (+a[i]! !== +b[i]!) return +a[i]! > +b[i]!;
-  return true;
+  const a = parseSemVer(actual), b = parseSemVer(required);
+  return !!a && !!b && compareSemVer(a, b) >= 0;
 }
