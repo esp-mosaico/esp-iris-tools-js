@@ -5,7 +5,8 @@ import { bundleData, type IrisFwBundle } from "../../bundle/model";
 import type { IrisClient } from "../../client";
 import { check, DeviceError, OutcomeUnknownError, throwIfAborted } from "../../errors";
 import { equal, hex, utf8 } from "../../protocol/bytes";
-import { acceptBoot, bundleTarget, validateBundleInventory, validateCompatibility, validateDuration, versionAtLeast, withinDeadline, type Compatibility, type Inventory, type Reconnect } from "../../workflows/acceptance";
+import { acceptBoot, bundleTarget, validateBundleInventory, validateCompatibility, validateDuration, withinDeadline, type Compatibility, type Inventory, type Reconnect } from "../../workflows/acceptance";
+import { recoveryVersionSatisfies } from "./version";
 
 export interface NandInstallOptions {
   signal?: AbortSignal; timeoutMs?: number; pollIntervalMs?: number; reconnect?: Reconnect;
@@ -31,7 +32,7 @@ export class NandInstallWorkflow {
       check(writer.firmwareRole === 2, "NAND installation requires Vibe Mode/Recovery");
       check(!this.compatibility.chipTarget || this.compatibility.chipTarget === CHIP_TARGETS[bundle.chipId], "Artifact target mismatch");
       const expected = validateCompatibility(writer, { ...this.compatibility, chipTarget: CHIP_TARGETS[bundle.chipId] });
-      if (bundle.minimumRecoveryVersion) check(versionAtLeast(writer.appVersion, bundle.minimumRecoveryVersion), "Recovery version is too old or not comparable");
+      if (bundle.minimumRecoveryVersion) check(recoveryVersionSatisfies(writer.appVersion, bundle.minimumRecoveryVersion), "Recovery version is too old or not comparable");
       const target = bundleTarget(bundle);
       if (target.firmware) check(target.firmware.elfSha256.length === 64 && !/^0+$/.test(target.firmware.elfSha256), "NAND acceptance requires a complete ELF SHA-256");
       const pollMs = options.pollIntervalMs ?? 1000;

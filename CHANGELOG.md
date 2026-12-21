@@ -1,5 +1,10 @@
 # 变更日志
 
+## 未发布
+
+- Mosaico 在线和 NAND 安装的最低 Recovery 版本检查对齐设备端数字版本规则；通用更新工作流支持自定义比较规则。
+- 新增 `ideaStatus()` 和 `openIdeaDownload()`，用于访问较新 Vibe Mode 的本地 IDEA 诊断和下载页面 RPC。
+
 ## 0.1.1（2026-11-12）
 
 ### 新增

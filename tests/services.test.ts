@@ -63,3 +63,32 @@ it("stages a NAND bundle with manifest last and keeps start acceptance separate"
   };
   expect(await mosaico.installFromNand(staged.manifestPath)).toEqual({ accepted: true, manifestPath: staged.manifestPath });
 });
+it("reads IDEA diagnostics and opens the download page through local RPC", async () => {
+  const { c, control } = await setup(), mosaico = new MosaicoClient(c);
+  const status = { revision: 2, busy: true, terminal: false, failed: false, cancelled: false, command: 1, terminal_command: 0,
+    error: 0, error_name: "ESP_OK", phase: 2, received: 100, total: 200, files_verified: 1, file_count: 2,
+    preview_ready: true, preview_id: 3, preview_state: 1, preview_code: "123456" };
+  let response = utf8.encode(JSON.stringify(status)); const methods: number[] = [];
+  control.onRequest = (f, d) => {
+    if (f.channel !== 0 || f.type !== C.REQUEST) return false;
+    const r = new Reader(f.payload); expect(r.u16()).toBe(0x1202); const method = r.u16(); methods.push(method);
+    r.u32(); expect(r.u16()).toBe(0); r.u16(); r.end();
+    const body = method === 9 ? response : new Uint8Array();
+    d.reply(f, C.RESPONSE, new Writer().u16(0x1202).u16(method).u32(0).u16(body.length).u16(0).bytes(body).finish()); return true;
+  };
+  expect(await mosaico.ideaStatus()).toEqual(status);
+  await mosaico.openIdeaDownload(); expect(methods).toEqual([9, 10]);
+  response = utf8.encode(JSON.stringify({ ...status, total: Number.MAX_SAFE_INTEGER + 1 }));
+  await expect(mosaico.ideaStatus()).rejects.toMatchObject({ code: "PROTOCOL" });
+  response = utf8.encode("not json"); await expect(mosaico.ideaStatus()).rejects.toMatchObject({ code: "PROTOCOL" });
+});
+it("surfaces older firmware's IDEA RPC rejection", async () => {
+  const { c, control } = await setup(), mosaico = new MosaicoClient(c);
+  control.onRequest = (f, d) => {
+    if (f.channel !== 0 || f.type !== C.REQUEST) return false;
+    const r = new Reader(f.payload), service = r.u16(), method = r.u16();
+    d.reply(f, C.RESPONSE, new Writer().u16(service).u16(method).u32(0x106).u16(0).u16(0).finish()); return true;
+  };
+  await expect(mosaico.ideaStatus()).rejects.toMatchObject({ code: "DEVICE", deviceCode: 0x106 });
+  await expect(mosaico.openIdeaDownload()).rejects.toMatchObject({ code: "DEVICE", deviceCode: 0x106 });
+});

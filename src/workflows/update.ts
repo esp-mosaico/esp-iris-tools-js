@@ -8,6 +8,7 @@ import { acceptBoot, bundleTarget, validateBundleInventory, validateCompatibilit
 export { validateCompatibility, type Compatibility, type Reconnect } from "./acceptance";
 export interface InstallOptions extends UpdateOptions {
   compatibility?: Compatibility; reconnect?: Reconnect; healthTimeoutMs?: number; onStage?: (stage: string) => void;
+  recoveryVersionSatisfies?: (actual: string, minimum: string) => boolean;
 }
 export class UpdateWorkflow {
   private operation = new Mutex();
@@ -34,7 +35,7 @@ export class UpdateWorkflow {
       const writer = device.session("any").info!;
       check(writer.deviceId === initial.deviceId && writer.firmwareRole === 2, "Recovery identity/role mismatch");
       validateCompatibility(writer, expected);
-      if (bundle.minimumRecoveryVersion) check(versionAtLeast(writer.appVersion, bundle.minimumRecoveryVersion), "Recovery version is too old or not comparable");
+      if (bundle.minimumRecoveryVersion) check((options.recoveryVersionSatisfies ?? versionAtLeast)(writer.appVersion, bundle.minimumRecoveryVersion), "Recovery version is too old or not comparable");
       const before = await device.systemUpdate.inventory({ signal: options.signal });
       if (target.role === 2) check(before.partitionTableSha256 === bundle.targetLayoutSha256, "Recovery update requires the current layout");
       options.onStage?.("transferring");

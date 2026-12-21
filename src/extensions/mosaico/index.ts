@@ -1,6 +1,6 @@
 import { bundleData, type IrisFwBundle } from "../../bundle/model";
 import type { IrisClient } from "../../client";
-import { check, OutcomeUnknownError } from "../../errors";
+import { check, OutcomeUnknownError, ProtocolError } from "../../errors";
 import { hex, Reader, utf8 } from "../../protocol/bytes";
 import { FileServiceError } from "../../services/files";
 import { FileStatus } from "../../protocol/constants";
@@ -8,7 +8,27 @@ import type { RequestOptions } from "../../session/session";
 import { UpdateWorkflow, validateCompatibility, type Compatibility, type InstallOptions, type Reconnect } from "../../workflows/update";
 import { NandInstallWorkflow, nandManifestPath, type NandInstallOptions } from "./nand";
 import { validateDuration, withinDeadline } from "../../workflows/acceptance";
+import { recoveryVersionSatisfies } from "./version";
 export { NandInstallWorkflow, type NandInstallOptions } from "./nand";
+export interface IdeaStatus {
+  revision: number; busy: boolean; terminal: boolean; failed: boolean; cancelled: boolean;
+  command: number; terminal_command: number; error: number; error_name: string; phase: number;
+  received: number; total: number; files_verified: number; file_count: number;
+  preview_ready: boolean; preview_id: number; preview_state: number; preview_code: string;
+}
+function parseIdeaStatus(payload: Uint8Array): IdeaStatus {
+  let value: unknown;
+  try { value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(payload)); }
+  catch { throw new ProtocolError("Invalid IDEA status JSON"); }
+  check(value && typeof value === "object" && !Array.isArray(value), "Invalid IDEA status");
+  const status = value as Record<string, unknown>;
+  for (const key of ["busy", "terminal", "failed", "cancelled", "preview_ready"]) check(typeof status[key] === "boolean", `Invalid IDEA status ${key}`);
+  for (const key of ["revision", "command", "terminal_command", "error", "phase", "received", "total", "files_verified", "file_count", "preview_id", "preview_state"]) {
+    check(typeof status[key] === "number" && Number.isSafeInteger(status[key]) && (key === "error" || (status[key] as number) >= 0), `Invalid IDEA status ${key}`);
+  }
+  for (const key of ["error_name", "preview_code"]) check(typeof status[key] === "string", `Invalid IDEA status ${key}`);
+  return status as unknown as IdeaStatus;
+}
 export const MOSAICO_COMPATIBILITY: Readonly<Compatibility> = {
   chipTarget: "esp32s31", productContract: "esp-mosaico/v2", boardId: "esp-mosaico", layoutId: "mosaico-retained-test-2m-v2", recoveryAbi: 2,
 };
@@ -23,7 +43,7 @@ export class MosaicoClient {
     if (recovery) check(info.firmwareRole === 2, "This operation requires Vibe Mode/Recovery");
   }
   install(bundle: IrisFwBundle, options: InstallOptions = {}) {
-    this.validate(); return this.workflow.install(bundle, { ...options, compatibility: { ...this.compatibility, ...options.compatibility } });
+    this.validate(); return this.workflow.install(bundle, { ...options, recoveryVersionSatisfies: options.recoveryVersionSatisfies ?? recoveryVersionSatisfies, compatibility: { ...this.compatibility, ...options.compatibility } });
   }
   async enterRecovery(options: { signal?: AbortSignal; reconnect?: Reconnect } = {}) {
     this.validate(); const before = this.client.device.info!; if (before.firmwareRole === 2) return this.client.device;
@@ -37,6 +57,17 @@ export class MosaicoClient {
   async runApplication(options: RequestOptions = {}) {
     this.validate(true); const payload = await this.client.device.control.rpc(0x1202, 8, undefined, options), r = new Reader(payload);
     const address = r.u32(), elfSha256 = hex(r.take(32)); r.end(); return { accepted: true as const, address, elfSha256 };
+  }
+  /** Requires Vibe Mode firmware with the local IDEA diagnostics RPC. */
+  async ideaStatus(options: RequestOptions = {}): Promise<IdeaStatus> {
+    this.validate(true);
+    return parseIdeaStatus(await this.client.device.control.rpc(0x1202, 9, undefined, options));
+  }
+  /** Opens the IDEA download page on the device; unsupported on older firmware. */
+  async openIdeaDownload(options: RequestOptions = {}): Promise<void> {
+    this.validate(true);
+    const response = await this.client.device.control.rpc(0x1202, 10, undefined, options);
+    check(response.length === 0, "Unexpected IDEA download response");
   }
   /** Only starts the device-owned task; a successful RPC is not installation evidence. */
   async installFromNand(manifestPath: string, options: RequestOptions = {}) {

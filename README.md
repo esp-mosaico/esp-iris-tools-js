@@ -141,6 +141,9 @@ import { MosaicoClient } from "esp-iris-tools/mosaico";
 
 const mosaico = new MosaicoClient(client);
 await mosaico.enterRecovery();
+const idea = await mosaico.ideaStatus();
+console.log(idea.busy, idea.phase, idea.received, idea.total);
+await mosaico.openIdeaDownload();
 // 如需文件/在线更新，切换后连接或重新连接数据端口。
 await client.reconnect({ data: true });
 await mosaico.install(bundle);
@@ -162,6 +165,8 @@ const accepted = await mosaico.installFromNand(manifestPath);
 ```
 
 默认检查 `esp-mosaico/v2`、`esp-mosaico`、`esp32s31`、Recovery ABI 2 及已知 layout ID；可在构造时传入明确的其他兼容性契约。产品 RPC 包括进入 Recovery、运行已安装应用（`runApplication()`）、从 NAND manifest 启动安装。
+
+`ideaStatus()` 和 `openIdeaDownload()` 使用较新 Vibe Mode 的本地 IDEA RPC，旧固件可能返回设备错误；前者返回设备提供的诊断字段，字节计数超过 JS 安全整数时拒绝解析。Mosaico 安装的最低 Recovery 版本检查与设备一致：接受 `X.Y` 或 `X.Y.Z`，按数字段比较并忽略后缀。通用 `UpdateWorkflow` 默认使用 SemVer，也可通过 `recoveryVersionSatisfies` 指定产品规则。
 
 `stageBundle()` 将组件先写入 `system-update/<manifest hash>/`，最后发布 manifest，不自动开始安装。当前 NAND 路径只接受无签名包，避免把主机验签误当成设备 NAND 安装后端的验签。在线安装和 NAND 暂存/安装是独立操作。
 
