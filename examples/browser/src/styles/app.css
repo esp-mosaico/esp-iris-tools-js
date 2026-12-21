@@ -5,30 +5,32 @@
 @layer base {
   :root {
     color-scheme: light;
-    --bg: #f3f6f8;
+    --bg: #f6f7f8;
     --surface: #ffffff;
-    --surface-muted: #f7fafb;
-    --border: #dde5e9;
-    --border-strong: #c2cfd5;
-    --text: #142229;
-    --text-muted: #556871;
-    --accent: #0b7d88;
-    --accent-hover: #096872;
-    --accent-soft: #e6f4f5;
+    --surface-muted: #f1f3f5;
+    --border: rgba(15, 23, 30, 0.1);
+    --border-strong: rgba(15, 23, 30, 0.18);
+    --text: #11181c;
+    --text-secondary: #3f4b54;
+    --text-muted: #606d77;
+    --accent: #0c747e;
+    --accent-hover: #095f68;
+    --accent-soft: rgba(12, 116, 126, 0.09);
   }
 
   .dark {
     color-scheme: dark;
-    --bg: #0c1216;
-    --surface: #131c22;
-    --surface-muted: #18232b;
-    --border: #24333d;
-    --border-strong: #344856;
-    --text: #e6eff2;
-    --text-muted: #8ea4b0;
-    --accent: #22b8c3;
-    --accent-hover: #38ccd6;
-    --accent-soft: #10323a;
+    --bg: #0f1215;
+    --surface: #15191e;
+    --surface-muted: #1b2026;
+    --border: rgba(236, 242, 246, 0.1);
+    --border-strong: rgba(236, 242, 246, 0.18);
+    --text: #eef2f5;
+    --text-secondary: #b7c2cb;
+    --text-muted: #8b98a4;
+    --accent: #27b4bf;
+    --accent-hover: #42c9d3;
+    --accent-soft: rgba(39, 180, 191, 0.12);
   }
 
   html,
@@ -41,8 +43,10 @@
     margin: 0;
     background-color: var(--bg);
     color: var(--text);
+    font-size: 14px;
+    line-height: 1.55;
     font-family:
-      Inter,
+      "Inter",
       system-ui,
       -apple-system,
       "Segoe UI",
@@ -50,6 +54,7 @@
       "Microsoft YaHei",
       sans-serif;
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
 
   code,
@@ -66,6 +71,11 @@
   }
 }
 
+.workbench-surface {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+}
+
 .workbench-card {
   background-color: var(--surface);
   border: 1px solid var(--border);
@@ -78,4 +88,19 @@
 
 .pixelated {
   image-rendering: pixelated;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

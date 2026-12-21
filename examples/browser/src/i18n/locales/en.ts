@@ -119,7 +119,7 @@ export const en = {
       "Plug in an ESP-Iris 0.2 device over USB to inspect live logs, manage files, install signed or unsigned firmware, and mirror screen & audio — no drivers, Python, or local gateway required.",
     step1Title: "Pick any serial port of the device",
     step1Body:
-      "Connect via USB and choose a port below. The workbench automatically detects whether it is the Control or Data port — order does not matter.",
+      "Connect via USB and click Select Serial Port. The workbench automatically detects whether it is the Control or Data port — order does not matter.",
     step2Title: "Add the second port when needed",
     step2Body:
       "Control handles the text console; Data unlocks files, firmware updates, live video, and audio. Either port works standalone for RPC and status.",

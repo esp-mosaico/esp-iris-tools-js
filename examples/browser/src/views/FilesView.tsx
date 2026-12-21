@@ -82,115 +82,129 @@ export function FilesView() {
 
   return (
     <section id="panel-files" class="flex flex-col gap-4 max-w-5xl">
-      <div class="workbench-card rounded-2xl p-5 flex flex-col gap-4">
-        {/* Header and toolbar */}
-        <div class="flex flex-col md:flex-row md:items-start justify-between gap-4">
-          <div>
-            <h3 class="text-base font-semibold text-slate-900 dark:text-slate-100">
-              {t("files.title")}
-            </h3>
-            <p class="text-xs text-[var(--text-muted)] mt-1">{t("files.subtitle")}</p>
-          </div>
+      {/* Toolbar directly on workspace canvas */}
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <p class="text-sm text-[var(--text-secondary)]">{t("files.subtitle")}</p>
 
-          <div class="flex flex-wrap items-center gap-2">
-            <label class="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)] h-8 px-2.5 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)]">
-              <HardDrive class="w-3.5 h-3.5 shrink-0" />
-              <span>{t("files.volume")}</span>
-              <select
-                id="volume"
-                aria-label={t("files.volume")}
-                value={state.volume}
-                disabled={controlsDisabled}
-                onChange={event => selectFileVolume((event.target as HTMLSelectElement).value)}
-                class="bg-transparent text-xs font-mono font-medium text-slate-900 dark:text-slate-100 outline-none disabled:opacity-50"
-              >
-                {state.volumes.map(id => (
-                  <option
-                    key={id}
-                    value={id}
-                    class="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
-                  >
-                    {id}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <Button
-              id="refresh-files"
-              variant="secondary"
-              size="sm"
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <label class="inline-flex items-center gap-1.5 text-[13px] text-[var(--text-muted)] h-8 px-2.5 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)]">
+            <HardDrive class="w-3.5 h-3.5 shrink-0" />
+            <span>{t("files.volume")}</span>
+            <select
+              id="volume"
+              aria-label={t("files.volume")}
+              value={state.volume}
               disabled={controlsDisabled}
-              onClick={refreshFiles}
+              onChange={event => selectFileVolume((event.target as HTMLSelectElement).value)}
+              class="bg-transparent text-[13px] font-mono font-medium text-[var(--text)] outline-none disabled:opacity-50"
             >
-              <RefreshCw class="w-3.5 h-3.5" />
-              {t("common.refresh")}
-            </Button>
+              {state.volumes.map(id => (
+                <option
+                  key={id}
+                  value={id}
+                  class="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                >
+                  {id}
+                </option>
+              ))}
+            </select>
+          </label>
 
-            <Button
-              id="mkdir"
-              variant="secondary"
-              size="sm"
+          <Button
+            id="refresh-files"
+            variant="secondary"
+            size="sm"
+            disabled={controlsDisabled}
+            onClick={refreshFiles}
+          >
+            <RefreshCw class="w-3.5 h-3.5" />
+            {t("common.refresh")}
+          </Button>
+
+          <Button
+            id="mkdir"
+            variant="secondary"
+            size="sm"
+            disabled={controlsDisabled}
+            onClick={() => void createFolder()}
+          >
+            <FolderPlus class="w-3.5 h-3.5" />
+            {t("files.mkdir")}
+          </Button>
+
+          <label
+            id="upload-button"
+            class={`inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-[13px] font-medium border border-transparent transition-colors cursor-pointer select-none ${
+              controlsDisabled
+                ? "opacity-45 cursor-not-allowed bg-[var(--accent)] text-white dark:text-slate-950"
+                : "bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] dark:text-slate-950 shadow-xs"
+            }`}
+          >
+            <Upload class="w-3.5 h-3.5" />
+            <span>{t("files.upload")}</span>
+            <input
+              id="upload-file"
+              type="file"
               disabled={controlsDisabled}
-              onClick={() => void createFolder()}
-            >
-              <FolderPlus class="w-3.5 h-3.5" />
-              {t("files.mkdir")}
-            </Button>
-
-            <label
-              id="upload-button"
-              class={`inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium border transition-colors cursor-pointer select-none ${
-                controlsDisabled
-                  ? "opacity-45 cursor-not-allowed bg-teal-700 text-white border-teal-700 dark:bg-teal-500 dark:text-slate-950 dark:border-teal-500"
-                  : "bg-teal-700 text-white border-teal-700 hover:bg-teal-800 dark:bg-teal-500 dark:text-slate-950 dark:border-teal-500 dark:hover:bg-teal-400 shadow-xs"
-              }`}
-            >
-              <Upload class="w-3.5 h-3.5" />
-              <span>{t("files.upload")}</span>
-              <input
-                id="upload-file"
-                type="file"
-                disabled={controlsDisabled}
-                onChange={handleFileInput}
-                class="sr-only"
-              />
-            </label>
-          </div>
+              onChange={handleFileInput}
+              class="sr-only"
+            />
+          </label>
         </div>
+      </div>
 
-        {/* Inline capability gate */}
-        {!online ? (
-          <LinkGate require="any" compact />
-        ) : !data ? (
-          <LinkGate require="data" compact />
-        ) : !hasFileService ? (
-          <LinkGate require="data" capabilityName="FILE" capabilityMissing compact />
-        ) : null}
+      {!online ? (
+        <LinkGate require="any" />
+      ) : !data ? (
+        <LinkGate require="data" />
+      ) : !hasFileService ? (
+        <LinkGate require="data" capabilityName="FILE" capabilityMissing />
+      ) : null}
 
-        {/* Breadcrumb and filter */}
-        <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+      {/* Single unified browser surface: breadcrumb + filter header + file table */}
+      <div
+        class={`relative workbench-surface rounded-xl overflow-hidden transition-colors ${
+          dragging ? "ring-2 ring-[var(--accent)]" : ""
+        }`}
+        onDragOver={event => {
+          if (controlsDisabled) return;
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={event => {
+          if (event.currentTarget === event.target) setDragging(false);
+        }}
+        onDrop={handleDrop}
+      >
+        {dragging && (
+          <div class="absolute inset-0 z-10 bg-[var(--surface)]/92 backdrop-blur-xs flex flex-col items-center justify-center gap-2 pointer-events-none">
+            <Upload class="w-6 h-6 text-[var(--accent)]" />
+            <p class="text-sm font-medium text-[var(--text)]">{t("files.dropHint")}</p>
+          </div>
+        )}
+
+        <div class="px-3.5 py-2.5 border-b border-[var(--border)] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
           <nav
             id="breadcrumb"
             aria-label={t("files.volume")}
-            class="flex-1 flex flex-wrap items-center gap-1 px-3 py-1.5 rounded-lg workbench-subtle font-mono text-xs min-h-9"
+            class="flex flex-wrap items-center gap-0.5 font-mono text-[13px] min-h-8"
           >
             <button
               type="button"
               disabled={busy || !ready}
               onClick={() => openFileDirectory("")}
-              class="px-1.5 py-0.5 rounded text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/60 disabled:opacity-50 cursor-pointer"
+              class="px-1.5 py-0.5 rounded text-[var(--accent)] hover:bg-[var(--surface-muted)] disabled:opacity-50 cursor-pointer"
             >
               {state.volume || t("files.volume")}:/
             </button>
             {parts.map((part, index) => (
-              <span key={`${part}-${index}`} class="inline-flex items-center gap-1">
-                <ChevronRight class="w-3 h-3 text-[var(--text-muted)]" />
+              <span key={`${part}-${index}`} class="inline-flex items-center gap-0.5">
+                <ChevronRight class="w-3.5 h-3.5 text-[var(--text-muted)]" />
                 <button
                   type="button"
                   disabled={busy || !ready}
                   onClick={() => openFileDirectory(parts.slice(0, index + 1).join("/"))}
-                  class="px-1.5 py-0.5 rounded text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/60 disabled:opacity-50 cursor-pointer"
+                  class="px-1.5 py-0.5 rounded text-[var(--accent)] hover:bg-[var(--surface-muted)] disabled:opacity-50 cursor-pointer"
                 >
                   {part}
                 </button>
@@ -199,139 +213,110 @@ export function FilesView() {
           </nav>
 
           <div class="relative sm:w-56">
-            <Search class="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search class="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={filterText}
               disabled={!ready}
               placeholder={t("files.filterPlaceholder")}
               onInput={event => setFilterText((event.target as HTMLInputElement).value)}
-              class="w-full h-9 pl-8 pr-3 rounded-lg text-xs bg-white dark:bg-slate-900 border border-[var(--border)] text-slate-900 dark:text-slate-100 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-teal-500"
+              class="w-full h-8 pl-8 pr-3 rounded-lg text-[13px] bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--text)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
             />
           </div>
         </div>
 
-        {/* File table with drag-and-drop overlay */}
-        <div
-          class={`relative rounded-xl border transition-colors overflow-hidden ${
-            dragging
-              ? "border-teal-500 bg-teal-50/40 dark:bg-teal-950/30"
-              : "border-[var(--border)]"
-          }`}
-          onDragOver={event => {
-            if (controlsDisabled) return;
-            event.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={event => {
-            if (event.currentTarget === event.target) setDragging(false);
-          }}
-          onDrop={handleDrop}
-        >
-          {dragging && (
-            <div class="absolute inset-0 z-10 bg-teal-50/90 dark:bg-teal-950/85 backdrop-blur-xs flex flex-col items-center justify-center gap-2 pointer-events-none">
-              <Upload class="w-7 h-7 text-teal-700 dark:text-teal-300" />
-              <p class="text-sm font-medium text-teal-900 dark:text-teal-100">
-                {t("files.dropHint")}
-              </p>
-            </div>
-          )}
-
-          <div class="overflow-x-auto">
-            <table id="file-table" class="w-full text-sm border-collapse">
-              <thead>
-                <tr class="bg-[var(--surface-muted)] border-b border-[var(--border)] text-left text-xs font-semibold text-[var(--text-muted)]">
-                  <th class="py-2.5 px-3.5">{t("files.colName")}</th>
-                  <th class="py-2.5 px-3.5 w-28">{t("files.colSize")}</th>
-                  <th class="py-2.5 px-3.5 w-44">{t("files.colModified")}</th>
-                  <th class="py-2.5 px-3.5 w-48 text-right">{t("files.colActions")}</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-[var(--border)]">
-                {filteredEntries.map(entry => {
-                  const isDir = entry.kind === "directory";
-                  const fullPath = state.dir ? `${state.dir}/${entry.name}` : entry.name;
-                  return (
-                    <tr
-                      key={fullPath}
-                      class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
-                    >
-                      <td class="py-2.5 px-3.5">
-                        <div class="flex items-center gap-2.5 min-w-0">
-                          {isDir ? (
-                            <Folder class="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-                          ) : (
-                            <FileIcon class="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
-                          )}
-                          {isDir ? (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => openFileDirectory(fullPath)}
-                              class="font-medium text-teal-700 dark:text-teal-300 hover:underline truncate cursor-pointer disabled:opacity-50"
-                            >
-                              {entry.name}
-                            </button>
-                          ) : (
-                            <span class="truncate text-slate-900 dark:text-slate-100">
-                              {entry.name}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td class="py-2.5 px-3.5 font-mono text-xs text-[var(--text-muted)]">
-                        {isDir ? t("common.dash") : formatBytes(entry.size)}
-                      </td>
-                      <td class="py-2.5 px-3.5 font-mono text-xs text-[var(--text-muted)]">
-                        {formatTime(entry.mtimeSeconds, locale)}
-                      </td>
-                      <td class="py-2.5 px-3.5 text-right">
-                        <div class="inline-flex items-center justify-end gap-1.5">
-                          {!isDir && (
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              disabled={busy}
-                              onClick={() => downloadDeviceFile(entry)}
-                            >
-                              <Download class="w-3.5 h-3.5" />
-                              {t("common.download")}
-                            </Button>
-                          )}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            title={t("common.rename")}
-                            aria-label={t("common.rename")}
+        <div class="overflow-x-auto">
+          <table id="file-table" class="w-full text-sm border-collapse">
+            <thead>
+              <tr class="border-b border-[var(--border)] text-left text-xs font-medium text-[var(--text-muted)]">
+                <th class="py-2.5 px-4">{t("files.colName")}</th>
+                <th class="py-2.5 px-4 w-28">{t("files.colSize")}</th>
+                <th class="py-2.5 px-4 w-48">{t("files.colModified")}</th>
+                <th class="py-2.5 px-4 w-48 text-right">{t("files.colActions")}</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--border)]">
+              {filteredEntries.map(entry => {
+                const isDir = entry.kind === "directory";
+                const fullPath = state.dir ? `${state.dir}/${entry.name}` : entry.name;
+                return (
+                  <tr
+                    key={fullPath}
+                    class="h-11 hover:bg-[var(--surface-muted)]/60 transition-colors"
+                  >
+                    <td class="py-2 px-4">
+                      <div class="flex items-center gap-2.5 min-w-0">
+                        {isDir ? (
+                          <Folder class="w-4 h-4 text-[var(--accent)] shrink-0" />
+                        ) : (
+                          <FileIcon class="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                        )}
+                        {isDir ? (
+                          <button
+                            type="button"
                             disabled={busy}
-                            onClick={() => void renameDeviceEntry(entry)}
+                            onClick={() => openFileDirectory(fullPath)}
+                            class="font-medium text-[var(--text)] hover:text-[var(--accent)] truncate cursor-pointer disabled:opacity-50"
                           >
-                            <Pencil class="w-3.5 h-3.5" />
-                          </Button>
+                            {entry.name}
+                          </button>
+                        ) : (
+                          <span class="truncate text-[var(--text)]">{entry.name}</span>
+                        )}
+                      </div>
+                    </td>
+                    <td class="py-2 px-4 font-mono tabular-nums text-[13px] text-[var(--text-muted)]">
+                      {isDir ? t("common.dash") : formatBytes(entry.size)}
+                    </td>
+                    <td class="py-2 px-4 font-mono tabular-nums text-[13px] text-[var(--text-muted)]">
+                      {formatTime(entry.mtimeSeconds, locale)}
+                    </td>
+                    <td class="py-2 px-4 text-right">
+                      <div class="inline-flex items-center justify-end gap-1.5">
+                        {!isDir && (
                           <Button
-                            variant="danger"
+                            variant="secondary"
                             size="sm"
                             disabled={busy}
-                            onClick={() => void deleteDeviceEntry(entry)}
+                            onClick={() => downloadDeviceFile(entry)}
                           >
-                            <Trash2 class="w-3.5 h-3.5" />
-                            {t("common.delete")}
+                            <Download class="w-3.5 h-3.5" />
+                            {t("common.download")}
                           </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          {(filteredEntries.length === 0 || state.truncated) && (
-            <p id="files-empty" class="py-8 px-4 text-center text-xs text-[var(--text-muted)]">
-              {emptyMessage}
-            </p>
-          )}
+                        )}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          title={t("common.rename")}
+                          aria-label={t("common.rename")}
+                          disabled={busy}
+                          onClick={() => void renameDeviceEntry(entry)}
+                        >
+                          <Pencil class="w-3.5 h-3.5" />
+                        </Button>
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => void deleteDeviceEntry(entry)}
+                        >
+                          <Trash2 class="w-3.5 h-3.5" />
+                          {t("common.delete")}
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
+
+        {(filteredEntries.length === 0 || state.truncated) && (
+          <p id="files-empty" class="py-10 px-4 text-center text-sm text-[var(--text-muted)]">
+            {emptyMessage}
+          </p>
+        )}
       </div>
     </section>
   );

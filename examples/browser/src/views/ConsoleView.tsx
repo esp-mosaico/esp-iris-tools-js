@@ -72,55 +72,50 @@ export function ConsoleView() {
 
   return (
     <section id="panel-console" class="flex flex-col gap-4 max-w-5xl">
-      <div class="workbench-card rounded-2xl p-5 flex flex-col gap-4">
-        <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-          <div>
-            <h3 class="text-base font-semibold text-slate-900 dark:text-slate-100">
-              {t("console.title")}
-            </h3>
-            <p class="text-xs text-[var(--text-muted)] mt-1">{t("console.subtitle")}</p>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <Button
-              variant={autoScroll ? "primary" : "secondary"}
-              size="sm"
-              onClick={() => setAutoScroll(prev => !prev)}
-            >
-              <ArrowDownToLine class="w-3.5 h-3.5" />
-              {t("console.autoScroll")}
-            </Button>
-            <Button variant="secondary" size="sm" disabled={!logs} onClick={copyLogs}>
-              <Copy class="w-3.5 h-3.5" />
-              {t("console.copyLogs")}
-            </Button>
-            <Button variant="secondary" size="sm" disabled={!logs} onClick={exportConsoleLogs}>
-              <Download class="w-3.5 h-3.5" />
-              {t("console.exportLogs")}
-            </Button>
-            <Button id="clear-logs" variant="secondary" size="sm" onClick={clearConsoleLogs}>
-              <Trash2 class="w-3.5 h-3.5" />
-              {t("console.clearLogs")}
-            </Button>
-          </div>
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <p class="text-sm text-[var(--text-secondary)]">{t("console.subtitle")}</p>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            variant={autoScroll ? "primary" : "secondary"}
+            size="sm"
+            onClick={() => setAutoScroll(prev => !prev)}
+          >
+            <ArrowDownToLine class="w-3.5 h-3.5" />
+            {t("console.autoScroll")}
+          </Button>
+          <Button variant="secondary" size="sm" disabled={!logs} onClick={copyLogs}>
+            <Copy class="w-3.5 h-3.5" />
+            {t("console.copyLogs")}
+          </Button>
+          <Button variant="secondary" size="sm" disabled={!logs} onClick={exportConsoleLogs}>
+            <Download class="w-3.5 h-3.5" />
+            {t("console.exportLogs")}
+          </Button>
+          <Button id="clear-logs" variant="secondary" size="sm" onClick={clearConsoleLogs}>
+            <Trash2 class="w-3.5 h-3.5" />
+            {t("console.clearLogs")}
+          </Button>
         </div>
+      </div>
 
-        {!online ? (
-          <LinkGate require="any" compact />
-        ) : !control ? (
-          <LinkGate require="control" compact />
-        ) : null}
+      {!online ? <LinkGate require="any" /> : !control ? <LinkGate require="control" /> : null}
 
+      <div class="workbench-surface rounded-xl overflow-hidden flex flex-col">
         <pre
           id="logs"
           ref={logsRef}
           aria-label={t("console.logsLabel")}
           aria-live="off"
-          class="h-[420px] m-0 p-4 overflow-auto rounded-xl bg-[#0e171c] border border-slate-800 text-emerald-200 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words"
+          class="h-[460px] m-0 p-4 overflow-auto bg-[#101418] text-slate-200 font-mono text-[13px] leading-relaxed whitespace-pre-wrap break-words"
         >
           {logs || <span class="text-slate-500">{t("console.emptyLogs")}</span>}
         </pre>
 
-        <form id="command-form" class="flex items-center gap-2.5" onSubmit={handleSubmit}>
+        <form
+          id="command-form"
+          class="p-3 bg-[var(--surface)] border-t border-[var(--border)] flex items-center gap-2.5"
+          onSubmit={handleSubmit}
+        >
           <input
             id="command"
             type="text"
@@ -136,7 +131,7 @@ export function ConsoleView() {
               setHistoryIndex(-1);
             }}
             onKeyDown={handleKeyDown}
-            class="flex-1 min-w-0 h-10 px-3.5 rounded-lg font-mono text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-teal-500"
+            class="flex-1 min-w-0 h-9 px-3 rounded-lg font-mono text-sm bg-[var(--surface-muted)] border border-[var(--border-strong)] text-[var(--text)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
           />
           <Button id="send-command" type="submit" variant="primary" disabled={!control}>
             <Send class="w-3.5 h-3.5" />

@@ -1,12 +1,8 @@
 import {
   AlertTriangle,
-  Cpu,
   DownloadCloud,
-  Info,
-  MemoryStick,
   PlugZap,
   RefreshCw,
-  Timer,
   Usb,
 } from "lucide-preact";
 import { Capability } from "esp-iris-tools";
@@ -29,7 +25,6 @@ import {
   StatusTags,
   supports,
 } from "../state/workbench";
-import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 
 function calcUsedRatio(free: number, total: number): number | null {
@@ -45,50 +40,17 @@ export function OverviewView() {
 
   if (!info) {
     return (
-      <section id="connect-card" class="max-w-3xl mx-auto flex flex-col gap-6">
-        <div class="workbench-card rounded-2xl p-6 sm:p-8 flex flex-col gap-6">
-          <div class="flex flex-col gap-3">
-            <div>
-              <Badge tone="accent" dot>
-                {t("overview.heroBadge")}
-              </Badge>
-            </div>
-            <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+      <section id="connect-card" class="max-w-4xl flex flex-col gap-10">
+        {/* Direct workbench opening — no eyebrow pill, no nested card */}
+        <div class="flex flex-col gap-5 pt-2 sm:pt-4">
+          <div class="space-y-3 max-w-2xl">
+            <h1 class="text-2xl sm:text-[32px] font-semibold tracking-[-0.025em] leading-[1.2] text-[var(--text)]">
               {t("overview.heroTitle")}
             </h1>
-            <p class="text-sm sm:text-base text-[var(--text-muted)] leading-relaxed max-w-2xl">
+            <p class="text-[15px] text-[var(--text-secondary)] leading-relaxed">
               {t("overview.heroLead")}
             </p>
           </div>
-
-          <ol class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            <li class="workbench-subtle rounded-xl p-4 flex items-start gap-3">
-              <span class="w-7 h-7 rounded-full bg-teal-100 dark:bg-teal-950/70 text-teal-800 dark:text-teal-300 font-bold text-xs grid place-items-center shrink-0 mt-0.5">
-                1
-              </span>
-              <div class="space-y-1">
-                <div class="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  {t("overview.step1Title")}
-                </div>
-                <p class="text-xs text-[var(--text-muted)] leading-relaxed">
-                  {t("overview.step1Body")}
-                </p>
-              </div>
-            </li>
-            <li class="workbench-subtle rounded-xl p-4 flex items-start gap-3">
-              <span class="w-7 h-7 rounded-full bg-teal-100 dark:bg-teal-950/70 text-teal-800 dark:text-teal-300 font-bold text-xs grid place-items-center shrink-0 mt-0.5">
-                2
-              </span>
-              <div class="space-y-1">
-                <div class="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  {t("overview.step2Title")}
-                </div>
-                <p class="text-xs text-[var(--text-muted)] leading-relaxed">
-                  {t("overview.step2Body")}
-                </p>
-              </div>
-            </li>
-          </ol>
 
           <div class="flex flex-wrap items-center gap-3 pt-1">
             <Button
@@ -110,10 +72,31 @@ export function OverviewView() {
               {t("common.offlineCheckFirmware")}
             </Button>
           </div>
+        </div>
 
-          <p class="text-xs text-[var(--text-muted)] flex items-start gap-2 pt-2 border-t border-[var(--border)]">
-            <Info class="w-4 h-4 shrink-0 mt-0.5 text-teal-600 dark:text-teal-400" />
-            <span>{t("overview.hint")}</span>
+        {/* Open two-column workflow facts separated by a quiet hairline */}
+        <div class="border-t border-[var(--border)] pt-7 grid grid-cols-1 md:grid-cols-2 gap-8">
+          <div class="space-y-1.5">
+            <h3 class="text-sm font-semibold text-[var(--text)]">
+              {t("overview.step1Title")}
+            </h3>
+            <p class="text-sm text-[var(--text-secondary)] leading-relaxed">
+              {t("overview.step1Body")}
+            </p>
+          </div>
+          <div class="space-y-1.5">
+            <h3 class="text-sm font-semibold text-[var(--text)]">
+              {t("overview.step2Title")}
+            </h3>
+            <p class="text-sm text-[var(--text-secondary)] leading-relaxed">
+              {t("overview.step2Body")}
+            </p>
+          </div>
+        </div>
+
+        <div class="border-t border-[var(--border)] pt-5">
+          <p class="text-[13px] text-[var(--text-muted)] leading-relaxed max-w-2xl">
+            {t("overview.hint")}
           </p>
         </div>
       </section>
@@ -142,17 +125,17 @@ export function OverviewView() {
   const handshakeJson = toJson({ ...hello, capabilities: capabilities.join(" · ") });
 
   return (
-    <section class="flex flex-col gap-5 max-w-5xl">
-      {/* Contextual banners */}
+    <section class="flex flex-col gap-6 max-w-5xl">
+      {/* Contextual action banners */}
       {!online && !busy && (
-        <div class="rounded-xl p-4 bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div class="flex items-start gap-3">
-            <AlertTriangle class="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+        <div class="rounded-xl px-4 py-3.5 bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-start gap-2.5">
+            <AlertTriangle class="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <div>
-              <div class="text-sm font-semibold text-amber-950 dark:text-amber-100">
+              <div class="text-sm font-medium text-[var(--text)]">
                 {t("connection.offlineBannerTitle")}
               </div>
-              <p class="text-xs text-amber-800 dark:text-amber-200/80 mt-0.5">
+              <p class="text-[13px] text-[var(--text-secondary)] mt-0.5">
                 {t("connection.offlineBannerBody")}
               </p>
             </div>
@@ -165,16 +148,16 @@ export function OverviewView() {
       )}
 
       {showAddOtherLink && (
-        <div class="rounded-xl p-4 bg-teal-50/80 dark:bg-teal-950/35 border border-teal-200 dark:border-teal-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div class="flex items-start gap-3">
-            <PlugZap class="w-5 h-5 text-teal-700 dark:text-teal-300 shrink-0 mt-0.5" />
+        <div class="rounded-xl px-4 py-3.5 workbench-surface flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-start gap-2.5">
+            <PlugZap class="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" />
             <div>
-              <div class="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <div class="text-sm font-medium text-[var(--text)]">
                 {control
                   ? t("connection.remainingDataTitle")
                   : t("connection.remainingControlTitle")}
               </div>
-              <p class="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+              <p class="text-[13px] text-[var(--text-muted)] mt-0.5">
                 {control
                   ? t("connection.remainingDataHint")
                   : t("connection.remainingControlHint")}
@@ -188,140 +171,129 @@ export function OverviewView() {
       )}
 
       {showControlOnly && (
-        <div class="workbench-subtle rounded-xl px-4 py-3 text-xs text-[var(--text-muted)] flex items-center gap-2.5">
-          <Info class="w-4 h-4 shrink-0 text-teal-600 dark:text-teal-400" />
-          <span>{t("connection.controlOnlyHint")}</span>
-        </div>
+        <p class="text-[13px] text-[var(--text-muted)]">{t("connection.controlOnlyHint")}</p>
       )}
 
-      {/* Telemetry metrics */}
-      <div class="workbench-card rounded-2xl p-5 flex flex-col gap-4">
-        <div class="flex items-center justify-between gap-2">
-          <div>
-            <h3 class="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              {t("overview.metricsTitle")}
-            </h3>
-            <p class="text-xs text-[var(--text-muted)] mt-0.5">
-              {[
-                info.projectName || t("connection.deviceFallbackName"),
-                info.appVersion ? t("connection.versionPrefix", { version: info.appVersion }) : "",
-                firmwareModeLabel(info, t),
-                info.chipTarget,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
-          </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={!canRefresh}
-            onClick={refreshDeviceStatus}
-          >
-            <RefreshCw class="w-3.5 h-3.5" />
-            {t("common.refresh")}
-          </Button>
+      {/* Device telemetry header */}
+      <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 class="text-xl font-semibold tracking-tight text-[var(--text)]">
+            {info.projectName || t("connection.deviceFallbackName")}
+          </h1>
+          <p class="text-[13px] text-[var(--text-muted)] mt-0.5">
+            {[
+              info.appVersion ? t("connection.versionPrefix", { version: info.appVersion }) : "",
+              firmwareModeLabel(info, t),
+              info.chipTarget,
+              info.boardId,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
         </div>
-
-        <dl class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-          <div class="workbench-subtle rounded-xl p-3.5 flex flex-col gap-2">
-            <dt class="text-xs text-[var(--text-muted)] flex items-center gap-1.5">
-              <Timer class="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              {t("overview.uptime")}
-            </dt>
-            <dd id="metric-uptime" class="text-base font-semibold font-mono">
-              {currentStatus && hasUptime
-                ? formatUptime(currentStatus.uptimeUs, t)
-                : t("common.dash")}
-            </dd>
-          </div>
-
-          <div class="workbench-subtle rounded-xl p-3.5 flex flex-col gap-2">
-            <dt class="text-xs text-[var(--text-muted)] flex items-center gap-1.5">
-              <MemoryStick class="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              {t("overview.internalMem")}
-            </dt>
-            <dd id="metric-internal" class="text-sm font-semibold font-mono">
-              {currentStatus && hasInternal
-                ? currentStatus.totalInternal
-                  ? t("overview.memoryUsage", {
-                      free: formatBytes(currentStatus.freeInternal),
-                      total: formatBytes(currentStatus.totalInternal),
-                    })
-                  : t("common.none")
-                : t("common.dash")}
-            </dd>
-            {internalRatio !== null && (
-              <div class="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                <div
-                  class="h-full bg-teal-600 dark:bg-teal-400 transition-all"
-                  style={{ width: `${internalRatio}%` }}
-                />
-              </div>
-            )}
-          </div>
-
-          <div class="workbench-subtle rounded-xl p-3.5 flex flex-col gap-2">
-            <dt class="text-xs text-[var(--text-muted)] flex items-center gap-1.5">
-              <MemoryStick class="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              {t("overview.psram")}
-            </dt>
-            <dd id="metric-spiram" class="text-sm font-semibold font-mono">
-              {currentStatus && hasSpiram
-                ? currentStatus.totalSpiram
-                  ? t("overview.memoryUsage", {
-                      free: formatBytes(currentStatus.freeSpiram),
-                      total: formatBytes(currentStatus.totalSpiram),
-                    })
-                  : t("common.none")
-                : t("common.dash")}
-            </dd>
-            {spiramRatio !== null && (
-              <div class="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                <div
-                  class="h-full bg-teal-600 dark:bg-teal-400 transition-all"
-                  style={{ width: `${spiramRatio}%` }}
-                />
-              </div>
-            )}
-          </div>
-
-          <div class="workbench-subtle rounded-xl p-3.5 flex flex-col gap-2">
-            <dt class="text-xs text-[var(--text-muted)] flex items-center gap-1.5">
-              <Cpu class="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              {t("overview.lifecycle")}
-            </dt>
-            <dd id="metric-lifecycle" class="text-base font-semibold">
-              {currentStatus && hasLifecycle
-                ? lifecycleLabel(currentStatus.lifecycleState, t)
-                : t("common.dash")}
-            </dd>
-          </div>
-        </dl>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={!canRefresh}
+          onClick={refreshDeviceStatus}
+        >
+          <RefreshCw class="w-3.5 h-3.5" />
+          {t("common.refresh")}
+        </Button>
       </div>
 
-      {/* Advertised capabilities */}
-      <div class="workbench-card rounded-2xl p-5 flex flex-col gap-3.5">
-        <h3 class="text-sm font-semibold text-slate-900 dark:text-slate-100">
-          {t("overview.capabilitiesTitle")}
-        </h3>
-        {capabilities.length > 0 ? (
-          <div class="flex flex-wrap gap-2">
-            {capabilities.map(cap => (
-              <Badge key={cap} tone="accent" class="font-mono text-[11px]">
-                {cap}
-              </Badge>
-            ))}
-          </div>
-        ) : (
-          <p class="text-xs text-[var(--text-muted)]">{t("overview.noCapabilities")}</p>
-        )}
+      {/* Unified 4-column telemetry bar (single surface, hairlines only) */}
+      <dl class="workbench-surface rounded-xl grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border)] overflow-hidden">
+        <div class="p-4 flex flex-col gap-1.5">
+          <dt class="text-xs text-[var(--text-muted)]">{t("overview.uptime")}</dt>
+          <dd id="metric-uptime" class="text-lg font-semibold font-mono tabular-nums text-[var(--text)]">
+            {currentStatus && hasUptime
+              ? formatUptime(currentStatus.uptimeUs, t)
+              : t("common.dash")}
+          </dd>
+        </div>
 
-        <details class="pt-2 border-t border-[var(--border)]">
-          <summary class="text-xs font-medium text-[var(--text-muted)] hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer select-none">
+        <div class="p-4 flex flex-col gap-2">
+          <dt class="text-xs text-[var(--text-muted)]">{t("overview.internalMem")}</dt>
+          <dd id="metric-internal" class="text-[15px] font-semibold font-mono tabular-nums text-[var(--text)]">
+            {currentStatus && hasInternal
+              ? currentStatus.totalInternal
+                ? t("overview.memoryUsage", {
+                    free: formatBytes(currentStatus.freeInternal),
+                    total: formatBytes(currentStatus.totalInternal),
+                  })
+                : t("common.none")
+              : t("common.dash")}
+          </dd>
+          {internalRatio !== null && (
+            <div class="h-1 rounded-full bg-[var(--surface-muted)] overflow-hidden">
+              <div
+                class="h-full bg-[var(--accent)]"
+                style={{ width: `${internalRatio}%` }}
+              />
+            </div>
+          )}
+        </div>
+
+        <div class="p-4 flex flex-col gap-2">
+          <dt class="text-xs text-[var(--text-muted)]">{t("overview.psram")}</dt>
+          <dd id="metric-spiram" class="text-[15px] font-semibold font-mono tabular-nums text-[var(--text)]">
+            {currentStatus && hasSpiram
+              ? currentStatus.totalSpiram
+                ? t("overview.memoryUsage", {
+                    free: formatBytes(currentStatus.freeSpiram),
+                    total: formatBytes(currentStatus.totalSpiram),
+                  })
+                : t("common.none")
+              : t("common.dash")}
+          </dd>
+          {spiramRatio !== null && (
+            <div class="h-1 rounded-full bg-[var(--surface-muted)] overflow-hidden">
+              <div
+                class="h-full bg-[var(--accent)]"
+                style={{ width: `${spiramRatio}%` }}
+              />
+            </div>
+          )}
+        </div>
+
+        <div class="p-4 flex flex-col gap-1.5">
+          <dt class="text-xs text-[var(--text-muted)]">{t("overview.lifecycle")}</dt>
+          <dd id="metric-lifecycle" class="text-lg font-semibold text-[var(--text)]">
+            {currentStatus && hasLifecycle
+              ? lifecycleLabel(currentStatus.lifecycleState, t)
+              : t("common.dash")}
+          </dd>
+        </div>
+      </dl>
+
+      {/* Capabilities & raw handshake */}
+      <div class="border-t border-[var(--border)] pt-5 flex flex-col gap-4">
+        <div class="space-y-2.5">
+          <h3 class="text-xs font-medium text-[var(--text-muted)]">
+            {t("overview.capabilitiesTitle")}
+          </h3>
+          {capabilities.length > 0 ? (
+            <div class="flex flex-wrap gap-1.5">
+              {capabilities.map(cap => (
+                <span
+                  key={cap}
+                  class="px-2 py-0.5 rounded-md bg-[var(--surface)] border border-[var(--border)] font-mono text-xs text-[var(--text-secondary)]"
+                >
+                  {cap}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p class="text-[13px] text-[var(--text-muted)]">{t("overview.noCapabilities")}</p>
+          )}
+        </div>
+
+        <details>
+          <summary class="text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--text)] cursor-pointer select-none">
             {t("overview.handshakeJson")}
           </summary>
-          <pre class="mt-2.5 p-3.5 rounded-xl bg-slate-100 dark:bg-slate-950/70 border border-[var(--border)] text-xs font-mono overflow-auto max-h-64 whitespace-pre-wrap break-all">
+          <pre class="mt-3 p-4 rounded-xl workbench-surface text-xs font-mono overflow-auto max-h-64 whitespace-pre-wrap break-all">
             {handshakeJson}
           </pre>
         </details>

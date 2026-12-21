@@ -42,23 +42,23 @@ export function Topbar() {
   const themeTitle = `${t("theme.label")}: ${t(`theme.${theme}`)}`;
 
   return (
-    <header class="h-14 px-4 sm:px-6 workbench-card border-x-0 border-t-0 flex items-center justify-between gap-3 shrink-0 sticky top-0 z-20">
-      <div class="flex items-center gap-3 min-w-0">
+    <header class="h-14 px-4 sm:px-6 lg:px-8 bg-[var(--surface)] border-b border-[var(--border)] flex items-center justify-between gap-3 shrink-0 sticky top-0 z-20">
+      <div class="flex items-center gap-2.5 min-w-0">
         <button
           type="button"
           aria-label={t("common.menu")}
           onClick={() => (mobileNavOpen.value = true)}
-          class="lg:hidden p-2 -ml-1 rounded-lg text-[var(--text-muted)] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          class="lg:hidden p-2 -ml-2 rounded-lg text-[var(--text-secondary)] hover:bg-[var(--surface-muted)] cursor-pointer shrink-0"
         >
           <Menu class="w-5 h-5" />
         </button>
-        <h2 class="text-sm sm:text-base font-semibold truncate text-slate-900 dark:text-slate-100">
+        <h2 class="text-[15px] font-semibold truncate text-[var(--text)]">
           {t(TAB_TITLE_KEYS[currentTab])}
         </h2>
       </div>
 
       <div class="flex items-center gap-2 shrink-0">
-        <Badge id="link-summary" tone={summaryTone} dot pulse={online}>
+        <Badge id="link-summary" tone={summaryTone} dot>
           {summaryLabel}
         </Badge>
 
@@ -67,7 +67,7 @@ export function Topbar() {
             id="topbar-disconnect"
             variant="ghost"
             size="sm"
-            class="hidden sm:inline-flex"
+            class="hidden md:inline-flex"
             onClick={() => void disconnectDevice()}
           >
             <Unplug class="w-3.5 h-3.5" />
@@ -75,27 +75,26 @@ export function Topbar() {
           </Button>
         )}
 
-        {/* Theme switcher */}
+        {/* Theme & locale live in topbar from sm+ and in drawer on narrow phones so the page title never clips */}
         <button
           id="theme-toggle"
           type="button"
           title={themeTitle}
           aria-label={themeTitle}
           onClick={cycleTheme}
-          class="h-8 w-8 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--text-muted)] hover:text-slate-900 dark:hover:text-white hover:border-teal-600/50 grid place-items-center transition-colors cursor-pointer"
+          class="hidden sm:grid place-items-center h-8 w-8 rounded-lg border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text)] hover:bg-[var(--surface-muted)] transition-colors cursor-pointer"
         >
           <ThemeIcon class="w-4 h-4" />
         </button>
 
-        {/* Extensible locale selector */}
-        <label class="relative inline-flex items-center h-8 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] px-2 gap-1.5 text-xs text-[var(--text-muted)] hover:border-teal-600/50 transition-colors">
+        <label class="hidden sm:inline-flex items-center h-8 rounded-lg border border-[var(--border)] px-2.5 gap-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--surface-muted)] transition-colors">
           <Globe class="w-3.5 h-3.5 shrink-0" />
           <select
             id="locale-select"
             aria-label={t("common.language")}
             value={locale}
             onChange={event => setLocale((event.target as HTMLSelectElement).value as LocaleCode)}
-            class="bg-transparent text-xs font-medium text-slate-800 dark:text-slate-200 pr-1 outline-none cursor-pointer"
+            class="bg-transparent text-xs font-medium text-[var(--text)] outline-none cursor-pointer"
           >
             {locales.map(item => (
               <option

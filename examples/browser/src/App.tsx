@@ -26,12 +26,12 @@ export function App() {
       <div class="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
         <Topbar />
 
-        <main class="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 pb-28">
+        <main class="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-10 py-6 sm:py-8 pb-24">
           {!supported && (
             <div
               id="support"
               role="status"
-              class="mb-5 max-w-5xl rounded-xl px-4 py-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs sm:text-sm flex items-start gap-2.5"
+              class="mb-6 max-w-5xl rounded-xl px-4 py-3 bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-sm flex items-start gap-2.5"
             >
               <AlertTriangle class="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
               <span>{t("support.unsupported")}</span>
