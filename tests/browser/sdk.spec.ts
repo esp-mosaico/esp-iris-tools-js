@@ -106,6 +106,38 @@ for (const first of ["control", "data"] as const) {
   });
 }
 
+test("control CDC data mode unlocks data gates and disables CDC1 connection", async ({ page }) => {
+  await page.goto("/?lang=en");
+  await skipSplash(page);
+  await page.evaluate(async url => {
+    const { MockDevice } = await import(url);
+    const device = new MockDevice("control");
+    device.caps |= (1n << 21n); // CONSOLE_DATA_SWITCH
+    const port = {
+      readable: null as ReadableStream<Uint8Array> | null,
+      writable: null as WritableStream<Uint8Array> | null,
+      async open() {
+        this.readable = new ReadableStream({ pull: async c => { const b = await device.read(); if (b) c.enqueue(b); else c.close(); }, cancel: () => device.close() });
+        this.writable = new WritableStream({ write: b => device.write(b), abort: () => device.close() });
+      },
+      async setSignals() {}, async close() {},
+      getInfo() { return { usbVendorId: 0x303a, usbProductId: 0x4002 }; },
+    };
+    Object.defineProperty(navigator, "serial", { configurable: true, value: { requestPort: async () => port, getPorts: async () => [port] } });
+  }, mockModule);
+
+  await page.locator("#connect").click();
+  await expect(page.locator("#control-link")).toHaveText("Online");
+  await expect(page.locator("#data-link")).toHaveText("Offline");
+  await page.locator("#tab-console").click();
+  await page.getByRole("button", { name: "Enter binary data mode" }).click();
+  await expect(page.getByText("Binary data mode")).toBeVisible();
+  await expect(page.locator("#data")).toBeDisabled();
+  await page.locator("#tab-files").click();
+  await expect(page.locator("#upload-file")).toBeEnabled();
+  await expect(page.locator("#files-empty")).toHaveText("This directory is empty");
+});
+
 test("permission cancellation leaves the page usable; irisfw preflight runs in browser", async ({ page }) => {
   await page.addInitScript(() =>
     Object.defineProperty(navigator, "serial", {

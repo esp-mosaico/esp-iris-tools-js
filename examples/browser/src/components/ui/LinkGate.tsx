@@ -16,7 +16,7 @@ export function LinkGate({
   capabilityMissing = false,
 }: LinkGateProps) {
   const { t } = useI18n();
-  const { info, online, control, data } = deviceSnapshot.value;
+  const { info, online, control, dataAvailable } = deviceSnapshot.value;
   const busy = isBusy.value;
 
   let title = "";
@@ -29,7 +29,7 @@ export function LinkGate({
     body = t("gate.needConnectionBody");
     actionLabel = t("connection.connectAny");
     icon = "usb";
-  } else if (requirement === "data" && !data) {
+  } else if (requirement === "data" && !dataAvailable) {
     title = t("gate.needDataTitle");
     if (info && !info.dataAvailable) {
       body = t("gate.needDataUnsupportedBody");

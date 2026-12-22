@@ -200,6 +200,7 @@ export const deviceSnapshot = computed(() => {
   const online = d.connected;
   const control = d.hasLink("control");
   const data = d.hasLink("data");
+  const dataAvailable = d.canUseData();
   const isMosaico = info?.productContract === "esp-mosaico/v2";
   const status = deviceStatus.value;
   const currentStatus = info && status?.bootId === info.bootId ? status : undefined;
@@ -214,6 +215,7 @@ export const deviceSnapshot = computed(() => {
     online,
     control,
     data,
+    dataAvailable,
     isMosaico,
     currentStatus,
     capabilities,
@@ -986,7 +988,7 @@ export function getInstallMethodBlocker(
     if (!d.canUseData(Capability.FILE)) {
       return translate("firmware.blockerNoFileService");
     }
-  } else if (d.hasLink("data")) {
+  } else if (d.canUseData()) {
     const enterRecovery =
       d.info?.firmwareRole !== 2 && (prepared.kind === "bundle" || method === "recovery");
     if (enterRecovery && !d.supports(Capability.RPC)) {

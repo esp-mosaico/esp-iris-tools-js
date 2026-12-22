@@ -69,7 +69,7 @@ const METHOD_META: Record<
 
 export function FirmwareView() {
   const { t } = useI18n();
-  const { online, data } = deviceSnapshot.value;
+  const { online, dataAvailable } = deviceSnapshot.value;
   const busy = isBusy.value;
   const fwFile = selectedFirmwareFile.value;
   const keyFile = selectedPublicKeyFile.value;
@@ -84,13 +84,13 @@ export function FirmwareView() {
 
   const methods = availableInstallMethods(prepared);
   const blocker = getInstallMethodBlocker(prepared, selectedMethod, t);
-  const canInstall = !busy && !!prepared && online && data && !blocker;
+  const canInstall = !busy && !!prepared && online && dataAvailable && !blocker;
 
   const installHint = !prepared
     ? t("firmware.hintSelectFile")
     : !online
       ? t("firmware.hintConnectDevice")
-      : !data
+      : !dataAvailable
         ? t("firmware.hintNeedData")
         : blocker ?? (busy ? "" : t("firmware.hintReady"));
 
@@ -454,7 +454,7 @@ export function FirmwareView() {
             {t("firmware.installButton")}
           </Button>
 
-          {prepared && (!online || !data) && (
+          {prepared && (!online || !dataAvailable) && (
             <Button
               variant="secondary"
               size="lg"

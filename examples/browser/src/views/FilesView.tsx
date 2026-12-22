@@ -34,7 +34,7 @@ import { LinkGate } from "../components/ui/LinkGate";
 
 export function FilesView() {
   const { locale, t } = useI18n();
-  const { online, data } = deviceSnapshot.value;
+  const { online, dataAvailable } = deviceSnapshot.value;
   const busy = isBusy.value;
   const state = filesState.value;
 
@@ -57,7 +57,7 @@ export function FilesView() {
 
   let emptyMessage = "";
   if (!online) emptyMessage = t("files.emptyConnect");
-  else if (!data) emptyMessage = t("files.emptyNeedData");
+  else if (!dataAvailable) emptyMessage = t("files.emptyNeedData");
   else if (!hasFileService) emptyMessage = t("files.emptyUnsupported");
   else if (state.stale) emptyMessage = t("files.emptyPreparing");
   else if (!state.volume) emptyMessage = t("files.emptyNoVolume");
@@ -155,7 +155,7 @@ export function FilesView() {
 
       {!online ? (
         <LinkGate require="any" />
-      ) : !data ? (
+      ) : !dataAvailable ? (
         <LinkGate require="data" />
       ) : !hasFileService ? (
         <LinkGate require="data" capabilityName="FILE" capabilityMissing />

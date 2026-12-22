@@ -39,7 +39,7 @@ function calcUsedRatio(free: number, total: number): number | null {
 
 export function OverviewView() {
   const { t } = useI18n();
-  const { info, online, control, data, currentStatus, capabilities } = deviceSnapshot.value;
+  const { info, online, control, data, dataAvailable, device, currentStatus, capabilities } = deviceSnapshot.value;
   const busy = isBusy.value;
 
   if (!info) {
@@ -127,7 +127,8 @@ export function OverviewView() {
       : null;
 
   const showAddOtherLink = !usesWebUsb.value && online && !(control && data) && (data || info.dataAvailable);
-  const showControlOnly = control && !data && !info.dataAvailable;
+  const binaryMode = device.wireMode === "binary" || device.wireMode === "entering-data" || device.wireMode === "exiting-data";
+  const showControlOnly = control && !dataAvailable;
   const canRefresh = !busy && online && supports(Capability.STATUS);
 
   const { fields: _fields, ...hello } = info;
@@ -173,7 +174,7 @@ export function OverviewView() {
               </p>
             </div>
           </div>
-          <Button variant="primary" size="sm" disabled={busy} onClick={connectSelectedPort}>
+          <Button variant="primary" size="sm" disabled={busy || (control && binaryMode)} onClick={connectSelectedPort}>
             {control ? t("connection.connectData") : t("connection.connectControl")}
           </Button>
         </div>

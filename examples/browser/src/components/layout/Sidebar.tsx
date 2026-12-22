@@ -56,7 +56,7 @@ const NAV_ITEMS: NavItemConfig[] = [
 
 export function Sidebar() {
   const { locale, locales, setLocale, t } = useI18n();
-  const { info, online, control, data } = deviceSnapshot.value;
+  const { info, online, control, data, device } = deviceSnapshot.value;
   const busy = isBusy.value;
   const currentTab = activeTab.value;
   const isOpen = mobileNavOpen.value;
@@ -64,6 +64,7 @@ export function Sidebar() {
   const [copiedId, setCopiedId] = useState(false);
 
   const showAddOtherLink = !usesWebUsb.value && online && !(control && data) && (data || !!info?.dataAvailable);
+  const binaryMode = device.wireMode === "binary" || device.wireMode === "entering-data" || device.wireMode === "exiting-data";
   const canRefresh = !busy && online && supports(Capability.STATUS);
   const ThemeIcon = theme === "light" ? Sun : theme === "dark" ? Moon : Monitor;
 
@@ -191,7 +192,7 @@ export function Sidebar() {
                 variant="secondary"
                 size="sm"
                 class="w-full"
-                disabled={busy}
+                disabled={busy || (control && binaryMode)}
                 onClick={connectSelectedPort}
               >
                 <PlugZap class="w-3.5 h-3.5" />
