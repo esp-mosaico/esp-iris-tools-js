@@ -24,11 +24,20 @@ connectButton.onclick = async () => {
   console.log(await device.control.status());
 };
 
-const response = await device.control.rpc(0x1234, 1, new Uint8Array([1, 2]));
-await client.close();
+disconnectButton.onclick = () => client.close();
 ```
 
 `new IrisClient()` 默认使用 WebUSB。`requestDevice()` 默认过滤 VID/PID `303a:4002` 及 vendor class/subclass/protocol `ff/00/00`，可传入其他过滤器。`connectUSB(device, signal?)` 连接已授权设备，只建立 data 链路。`usb` 选项可注入符合 `USBProvider` 结构的实现。
+
+### Linux USB 权限
+
+USB 设备节点需要读写权限。串口用户组只负责 tty 设备。临时测试可通过 `lsusb -d 303a:4002` 找到总线号和设备号，然后运行 `sudo setfacl -m "u:$USER:rw" /dev/bus/usb/BBB/DDD`，将 BBB 和 DDD 替换成实际数字。此授权在重启重新枚举时失效。
+
+要验证 OTA 自动重连，可以将以下规则写入 `/run/udev/rules.d/70-iris-webusb.rules`，执行 `sudo udevadm control --reload-rules` 后重新插拔。此规则适用于本地桌面登录，系统重启后自动移除。共享主机上建议再通过设备序列号限制范围。
+
+```udev
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="303a", ATTR{idProduct}=="4002", TAG+="uaccess"
+```
 
 ### Web Serial
 

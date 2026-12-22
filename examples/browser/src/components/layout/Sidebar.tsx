@@ -226,7 +226,7 @@ export function Sidebar() {
             onClick={connectSelectedPort}
           >
             <Usb class="w-3.5 h-3.5" />
-            {t("common.connect")}
+            {t(usesWebUsb.value ? "connection.connectAny" : "common.connect")}
           </Button>
         </div>
       )}
@@ -303,7 +303,7 @@ export function Sidebar() {
 
       {/* Quiet single-line footer */}
       <div class="px-5 py-3 border-t border-[var(--border)] text-[11px] text-[var(--text-muted)]">
-        Web Serial · ESP-Iris 0.2
+        {usesWebUsb.value ? "WebUSB" : "Web Serial"} · ESP-Iris 0.2
       </div>
     </aside>
   );

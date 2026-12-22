@@ -8,7 +8,7 @@ import { ReselectDialog } from "./components/ui/ReselectDialog";
 import { SplashScreen } from "./components/ui/SplashScreen";
 import { ToastStack } from "./components/ui/ToastStack";
 import { useI18n } from "./i18n";
-import { activeTab, isSerialSupported, usesWebUsb } from "./state/workbench";
+import { activeTab, isTransportSupported, usesWebUsb } from "./state/workbench";
 import { AdvancedView } from "./views/AdvancedView";
 import { ConsoleView } from "./views/ConsoleView";
 import { FilesView } from "./views/FilesView";
@@ -20,7 +20,7 @@ export function App() {
   const { t } = useI18n();
   const [showSplash, setShowSplash] = useState(true);
   const tab = activeTab.value;
-  const supported = isSerialSupported.value;
+  const supported = isTransportSupported.value;
   const linux = typeof navigator !== "undefined" && /Linux/i.test(navigator.userAgent);
 
   return (

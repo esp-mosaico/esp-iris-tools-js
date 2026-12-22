@@ -50,10 +50,11 @@ export const en = {
     offlineReady: "Offline",
   },
   support: {
+    usbCancelled: "No USB device selected.",
     unsupported:
       "This workbench needs a desktop browser with WebUSB or Web Serial support, opened over HTTPS or localhost.",
     webusbHint: "Use Chrome or Edge over HTTPS or localhost. If device access is denied, allow USB access in the browser prompt and check your Linux udev permissions.",
-    linuxUdev: 'For Linux access, add `SUBSYSTEM=="usb", ATTR{idVendor}=="303a", ATTR{idProduct}=="4002", MODE="0660", TAG+="uaccess"` to `/etc/udev/rules.d/99-esp-iris.rules`, then reload udev rules and reconnect.',
+    linuxUdev: 'For Linux access, add `SUBSYSTEM=="usb", ATTR{idVendor}=="303a", ATTR{idProduct}=="4002", TAG+="uaccess"` to `/etc/udev/rules.d/70-esp-iris.rules`, then reload udev rules and reconnect.',
   },
   connection: {
     transport: "USB connection method",
@@ -117,6 +118,12 @@ export const en = {
       "The connected device firmware does not advertise the required capability ({{capability}}).",
   },
   overview: {
+    usbHeroLead: "Connect the board with a USB data cable to view logs, manage files and update firmware.",
+    usbStep1Title: "Select a USB device",
+    usbStep1Body: "Click Connect USB Device and select your board in the browser.",
+    usbStep2Title: "Install firmware",
+    usbStep2Body: "Open Firmware Update, check the target device and firmware details, then confirm installation.",
+    usbHint: "If older firmware does not appear in the picker, switch to Web Serial. Close any other client using the data session.",
     heroBadge: "Zero-Install USB Workbench",
     heroTitle: "Connect your ESP-Iris device in the browser",
     heroLead:
@@ -321,6 +328,8 @@ export const en = {
     handshakeEmpty: "No device connected yet",
   },
   reselect: {
+    usbTitle: "Select the USB device again",
+    usbMessage: "After the restart, select the same board to renew access. The workbench checks its identity.",
     title: "Re-select Serial Port",
     message:
       "The device re-enumerated its USB serial port after rebooting. Please select this device's {{role}} again. Device identity is checked before binding — picking a different board will be safely rejected.",

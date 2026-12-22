@@ -52,7 +52,7 @@ export function OverviewView() {
               {t("overview.heroTitle")}
             </h1>
             <p class="text-[15px] text-[var(--text-secondary)] leading-relaxed">
-              {t("overview.heroLead")}
+              {t(usesWebUsb.value ? "overview.usbHeroLead" : "overview.heroLead")}
             </p>
           </div>
 
@@ -70,7 +70,7 @@ export function OverviewView() {
               onClick={connectSelectedPort}
             >
               <Usb class="w-4 h-4" />
-              {t("common.connect")}
+              {t(usesWebUsb.value ? "connection.connectAny" : "common.connect")}
             </Button>
             <Button
               variant="secondary"
@@ -87,25 +87,25 @@ export function OverviewView() {
         <div class="border-t border-[var(--border)] pt-7 grid grid-cols-1 md:grid-cols-2 gap-8">
           <div class="space-y-1.5">
             <h3 class="text-sm font-semibold text-[var(--text)]">
-              {t("overview.step1Title")}
+              {t(usesWebUsb.value ? "overview.usbStep1Title" : "overview.step1Title")}
             </h3>
             <p class="text-sm text-[var(--text-secondary)] leading-relaxed">
-              {t("overview.step1Body")}
+              {t(usesWebUsb.value ? "overview.usbStep1Body" : "overview.step1Body")}
             </p>
           </div>
           <div class="space-y-1.5">
             <h3 class="text-sm font-semibold text-[var(--text)]">
-              {t("overview.step2Title")}
+              {t(usesWebUsb.value ? "overview.usbStep2Title" : "overview.step2Title")}
             </h3>
             <p class="text-sm text-[var(--text-secondary)] leading-relaxed">
-              {t("overview.step2Body")}
+              {t(usesWebUsb.value ? "overview.usbStep2Body" : "overview.step2Body")}
             </p>
           </div>
         </div>
 
         <div class="border-t border-[var(--border)] pt-5">
           <p class="text-[13px] text-[var(--text-muted)] leading-relaxed max-w-2xl">
-            {t("overview.hint")}
+            {t(usesWebUsb.value ? "overview.usbHint" : "overview.hint")}
           </p>
         </div>
       </section>

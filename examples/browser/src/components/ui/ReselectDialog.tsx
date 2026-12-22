@@ -2,7 +2,7 @@ import { Usb } from "lucide-preact";
 import { useEffect, useRef } from "preact/hooks";
 import { useI18n } from "../../i18n";
 import { describeError } from "../../lib/format";
-import { reselect } from "../../state/workbench";
+import { reselect, usesWebUsb } from "../../state/workbench";
 import { Button } from "./Button";
 
 export function ReselectDialog() {
@@ -43,12 +43,12 @@ export function ReselectDialog() {
             <Usb class="w-5 h-5" />
           </div>
           <h2 id="reselect-title" class="text-base font-semibold text-slate-900 dark:text-slate-100">
-            {t("reselect.title")}
+            {t(usesWebUsb.value ? "reselect.usbTitle" : "reselect.title")}
           </h2>
         </div>
 
         <p id="reselect-message" class="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-          {t("reselect.message", { role: roleLabel })}
+          {usesWebUsb.value ? t("reselect.usbMessage") : t("reselect.message", { role: roleLabel })}
         </p>
 
         {reasonParts.length > 0 && (
@@ -71,7 +71,7 @@ export function ReselectDialog() {
             disabled={state.picking}
             onClick={state.onChoose}
           >
-            {t("reselect.choosePort")}
+            {t(usesWebUsb.value ? "connection.connectAny" : "reselect.choosePort")}
           </Button>
         </div>
       </div>

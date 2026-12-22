@@ -3,6 +3,7 @@ import {
   Capability,
   Channel,
   IrisClient,
+  IrisError,
   OtaWorkflow,
   TlvTag,
   UpdateWorkflow,
@@ -177,7 +178,7 @@ export const rpcHistory = signal<RpcHistoryItem[]>([]);
 
 export const isBusy = computed(() => operation.value !== null);
 
-export const isSerialSupported = computed(
+export const isTransportSupported = computed(
   () => typeof navigator !== "undefined" && window.isSecureContext && (transportMode.value === "webusb"
     ? !!(navigator as Navigator & { usb?: unknown }).usb
     : "serial" in navigator),
@@ -269,6 +270,17 @@ export function pushToast(
 }
 
 export function pushErrorToast(error: unknown) {
+  if (usesWebUsb.value && error instanceof DOMException && error.name === "NotFoundError") {
+    pushToast(translate => translate("support.usbCancelled"));
+    return;
+  }
+  if (usesWebUsb.value && error instanceof IrisError &&
+      (error.code === "PORT_OPEN" || error.code === "UNSUPPORTED")) {
+    const linux = error.code === "PORT_OPEN" && /Linux/i.test(navigator.userAgent);
+    pushToast(translate => translate("support.webusbHint") +
+      (linux ? " " + translate("support.linuxUdev") : ""), "error");
+    return;
+  }
   const tone = describeError(error, t).tone;
   pushToast(translate => describeError(error, translate).text, tone);
 }
@@ -368,15 +380,19 @@ async function runOperation(
 
 // ---- Connection management ----------------------------------------------------------------
 
-/** Browser device pickers must be called synchronously inside the click handler. */
 async function refreshDeviceStatusInternal(signal: AbortSignal) {
   if (client.device.connected && client.device.supports(Capability.STATUS)) {
     deviceStatus.value = await client.device.control.status({ signal });
   }
 }
 
+/** Start the picker synchronously inside the click handler. */
 export function connectSelectedPort() {
   if (activeController) return;
+  if (!isTransportSupported.value) {
+    pushToast(translate => translate("support.unsupported"), "warn");
+    return;
+  }
   const mode = transportMode.value;
   if (mode === "webusb") {
     const selection = client.requestDevice();

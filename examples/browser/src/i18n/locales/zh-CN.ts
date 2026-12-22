@@ -52,10 +52,11 @@ export const zhCN = {
     offlineReady: "可离线",
   },
   support: {
+    usbCancelled: "未选择 USB 设备。",
     unsupported:
       "此工作台需要支持 WebUSB 或 Web Serial 的桌面浏览器，并通过 HTTPS 或 localhost 打开。",
     webusbHint: "请使用 HTTPS 或 localhost 上的 Chrome 或 Edge。设备访问被拒绝时，请在浏览器提示中允许 USB 访问，并检查 Linux udev 权限。",
-    linuxUdev: 'Linux 用户请将 `SUBSYSTEM=="usb", ATTR{idVendor}=="303a", ATTR{idProduct}=="4002", MODE="0660", TAG+="uaccess"` 写入 `/etc/udev/rules.d/99-esp-iris.rules`，重新加载 udev 规则后重连设备。',
+    linuxUdev: 'Linux 用户请将 `SUBSYSTEM=="usb", ATTR{idVendor}=="303a", ATTR{idProduct}=="4002", TAG+="uaccess"` 写入 `/etc/udev/rules.d/70-esp-iris.rules`，重新加载 udev 规则后重连设备。',
   },
   connection: {
     transport: "USB 连接方式",
@@ -114,6 +115,12 @@ export const zhCN = {
     needCapabilityBody: "当前连接的设备固件未声明所需能力（{{capability}}）。",
   },
   overview: {
+    usbHeroLead: "使用一根 USB 数据线连接设备，即可查看日志、管理文件和更新固件。",
+    usbStep1Title: "选择 USB 设备",
+    usbStep1Body: "点击“连接 USB 设备”，在浏览器中选择你的开发板。",
+    usbStep2Title: "安装固件",
+    usbStep2Body: "连接后进入“固件更新”，检查目标设备和固件信息，再确认安装。",
+    usbHint: "旧版固件若未出现在设备列表中，请切换到 Web Serial。连接前请释放其他工具占用的数据会话。",
     heroBadge: "免安装浏览器设备工作台",
     heroTitle: "在浏览器中连接 ESP-Iris 设备",
     heroLead:
@@ -314,6 +321,8 @@ export const zhCN = {
     handshakeEmpty: "尚未连接设备",
   },
   reselect: {
+    usbTitle: "重新选择 USB 设备",
+    usbMessage: "设备重启后需要重新授权。请选择同一块开发板，工作台会核对设备身份。",
     title: "请重新选择串口",
     message:
       "设备重启后重新枚举了 USB 串口，浏览器需要你再次选择该设备的{{role}}。连接后会核对设备身份，选错的设备不会被接管。",

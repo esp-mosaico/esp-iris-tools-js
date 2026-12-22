@@ -4,6 +4,7 @@ import type { LocaleCode } from "../../i18n/locales";
 import { cycleTheme, themeSignal } from "../../state/theme";
 import {
   activeTab,
+  usesWebUsb,
   deviceSnapshot,
   disconnectDevice,
   mobileNavOpen,
@@ -29,7 +30,7 @@ export function Topbar() {
 
   const summaryTone = online ? "success" : info ? "warn" : "neutral";
   const summaryLabel = online
-    ? control && data
+    ? usesWebUsb.value || (control && data)
       ? t("connection.connectedBoth")
       : data
         ? t("connection.connectedDataOnly")

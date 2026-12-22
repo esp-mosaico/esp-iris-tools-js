@@ -25,6 +25,7 @@ import {
   availableInstallMethods,
   clearFirmwarePublicKey,
   connectSelectedPort,
+  usesWebUsb,
   deviceSnapshot,
   firmwareInspectError,
   firmwareResult,
@@ -461,7 +462,7 @@ export function FirmwareView() {
               onClick={connectSelectedPort}
             >
               <PlugZap class="w-4 h-4" />
-              {!online ? t("common.connect") : t("connection.connectData")}
+              {!online ? t(usesWebUsb.value ? "connection.connectAny" : "common.connect") : t("connection.connectData")}
             </Button>
           )}
         </div>
