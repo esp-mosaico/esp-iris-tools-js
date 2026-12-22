@@ -133,6 +133,10 @@ test("control CDC data mode unlocks data gates and disables CDC1 connection", as
   await page.getByRole("button", { name: "Enter binary data mode" }).click();
   await expect(page.getByText("Binary data mode")).toBeVisible();
   await expect(page.locator("#data")).toBeDisabled();
+  await page.getByRole("button", { name: "Return to text console" }).click();
+  await expect(page.getByText("Text console mode")).toBeVisible();
+  await expect(page.locator("#data")).toBeEnabled();
+  // Opening Files must renegotiate on the same port without a second picker.
   await page.locator("#tab-files").click();
   await expect(page.locator("#upload-file")).toBeEnabled();
   await expect(page.locator("#files-empty")).toHaveText("This directory is empty");

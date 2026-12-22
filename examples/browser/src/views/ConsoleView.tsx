@@ -13,6 +13,8 @@ import {
   consoleHistory,
   consoleLogs,
   deviceSnapshot,
+  audioPlaying,
+  videoStreaming,
   enterDataMode,
   exitDataMode,
   isBusy,
@@ -113,12 +115,12 @@ export function ConsoleView() {
       {canSwitch && (
         <div class="flex items-center gap-3 text-sm text-[var(--text-secondary)]">
           <span>{t(`console.wireMode.${mode ?? "console"}`)}</span>
-          {mode === "binary" ? (
-            <Button size="sm" variant="secondary" disabled={isBusy.value || transition} onClick={exitDataMode}>
+          {mode === "binary" || mode === "exiting-data" ? (
+            <Button size="sm" variant="secondary" disabled={isBusy.value || transition || videoStreaming.value || audioPlaying.value} onClick={exitDataMode}>
               {transition ? t("console.wireMode.exiting-data") : t("console.exitDataMode")}
             </Button>
           ) : (
-            <Button size="sm" variant="secondary" disabled={isBusy.value || transition} onClick={enterDataMode}>
+            <Button size="sm" variant="secondary" disabled={isBusy.value || transition || deviceSnapshot.value.data} onClick={enterDataMode}>
               {transition ? t("console.wireMode.entering-data") : t("console.enterDataMode")}
             </Button>
           )}
