@@ -2,8 +2,8 @@ export const en = {
   app: {
     title: "ESP-Iris Tools · Browser Device Workbench",
     brand: "ESP-Iris Tools",
-    subtitle: "Web Serial · ESP-Iris 0.2",
-    footer: "esp-iris-tools · Web Serial · ESP-Iris 0.2",
+    subtitle: "WebUSB · ESP-Iris 0.2",
+    footer: "esp-iris-tools · WebUSB · ESP-Iris 0.2",
   },
   common: {
     connect: "Select Serial Port",
@@ -52,8 +52,10 @@ export const en = {
   support: {
     unsupported:
       "This workbench requires a desktop browser with Web Serial support (such as Chrome or Edge) opened over HTTPS or localhost.",
+    linuxUdev: "On Linux, install the ESP-IDF udev rules and reconnect the device.",
   },
   connection: {
+    transport: "USB connection method",
     disconnected: "Not connected",
     offline: "Disconnected",
     connectedBoth: "Connected",
@@ -113,7 +115,7 @@ export const en = {
       "The connected device firmware does not advertise the required capability ({{capability}}).",
   },
   overview: {
-    heroBadge: "Zero-Install Web Serial Workbench",
+    heroBadge: "Zero-Install USB Workbench",
     heroTitle: "Connect your ESP-Iris device in the browser",
     heroLead:
       "Plug in an ESP-Iris 0.2 device over USB to inspect live logs, manage files, install signed or unsigned firmware, and mirror screen & audio — no drivers, Python, or local gateway required.",

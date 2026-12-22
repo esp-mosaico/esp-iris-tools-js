@@ -4,8 +4,8 @@ export const zhCN = {
   app: {
     title: "ESP-Iris Tools · 浏览器设备工作台",
     brand: "ESP-Iris Tools",
-    subtitle: "Web Serial · ESP-Iris 0.2",
-    footer: "esp-iris-tools · Web Serial · ESP-Iris 0.2",
+    subtitle: "WebUSB · ESP-Iris 0.2",
+    footer: "esp-iris-tools · WebUSB · ESP-Iris 0.2",
   },
   common: {
     connect: "选择设备串口",
@@ -54,8 +54,10 @@ export const zhCN = {
   support: {
     unsupported:
       "此页面需要支持 Web Serial 的桌面浏览器（如 Chrome、Edge），并通过 HTTPS 或 localhost 打开。",
+    linuxUdev: "Linux 用户请安装 ESP-IDF udev 规则后重新连接设备。",
   },
   connection: {
+    transport: "USB 连接方式",
     disconnected: "未连接",
     offline: "已断开",
     connectedBoth: "已连接",

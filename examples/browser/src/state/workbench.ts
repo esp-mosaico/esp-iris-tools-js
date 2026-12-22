@@ -10,6 +10,8 @@ import {
   type FileMetadata,
   type IrisDevice,
   type PortSelectionRequest,
+  type DeviceSelectionRequest,
+  browserUSB,
   type SerialPortLike,
   type SessionRoute,
 } from "esp-iris-tools";
@@ -177,6 +179,10 @@ export const rpcHistory = signal<RpcHistoryItem[]>([]);
 export const isBusy = computed(() => operation.value !== null);
 
 export const isSerialSupported = computed(
+  () => typeof navigator !== "undefined" && !!(navigator as Navigator & { usb?: unknown }).usb && window.isSecureContext,
+);
+export const transportMode = signal<"webusb" | "webserial">("webusb");
+export const isWebSerialSupported = computed(
   () => typeof navigator !== "undefined" && "serial" in navigator && window.isSecureContext,
 );
 
@@ -221,7 +227,7 @@ function appendLog(text: string) {
 }
 
 function createClient(): IrisClient {
-  const current = new IrisClient({ onPortSelection: requestReselection });
+  const current = new IrisClient({ transport: transportMode.value, usb: browserUSB(), onDeviceSelection: requestReselection });
   const decoder = new TextDecoder();
   current.device.on("console", bytes => {
     if (client === current) appendLog(decoder.decode(bytes, { stream: true }));
@@ -351,10 +357,10 @@ async function runOperation(
 
 // ---- Connection management ----------------------------------------------------------------
 
-/** requestPort() must be called synchronously inside the click handler to keep user activation. */
-function pickPort(): Promise<SerialPortLike> {
+/** Browser device pickers must be called synchronously inside the click handler. */
+function pickPort(): Promise<any> {
   try {
-    const selection = client.requestPort();
+    const selection = transportMode.value === "webusb" ? client.requestDevice() : client.requestPort();
     selection.catch(() => {});
     return selection;
   } catch (error) {
@@ -374,7 +380,8 @@ export function connectSelectedPort() {
   void runOperation(
     translate => translate("connection.connecting"),
     async signal => {
-      await client.connect(await selection, "auto", signal);
+      if (transportMode.value === "webusb") await client.connectUSB(await selection as never, signal);
+      else await client.connect(await selection, "auto", signal);
       dataWanted = client.device.hasLink("data");
       await refreshDeviceStatusInternal(signal);
       const hasCtrl = client.device.hasLink("control");
@@ -444,14 +451,14 @@ export async function disconnectDevice() {
   pushToast(translate => translate("connection.disconnectedNotice"), "info");
 }
 
-function requestReselection(request: PortSelectionRequest): Promise<SerialPortLike> {
+function requestReselection(request: PortSelectionRequest | DeviceSelectionRequest): Promise<any> {
   return new Promise((resolve, reject) => {
     let settled = false;
     const cleanup = () => {
       reselect.value = null;
       request.signal.removeEventListener("abort", aborted);
     };
-    const finish = (port?: SerialPortLike, error?: unknown) => {
+    const finish = (port?: any, error?: unknown) => {
       if (settled) return;
       settled = true;
       cleanup();
@@ -468,7 +475,8 @@ function requestReselection(request: PortSelectionRequest): Promise<SerialPortLi
     const onChoose = () => {
       if (!reselect.value) return;
       reselect.value = { ...reselect.value, picking: true };
-      pickPort().then(
+      const selection = transportMode.value === "webusb" ? client.requestDevice() : client.requestPort();
+      selection.then(
         port => finish(port),
         error => {
           // Closing the browser port picker does not abandon the installation.
@@ -490,6 +498,13 @@ function requestReselection(request: PortSelectionRequest): Promise<SerialPortLi
       onCancel: () => finish(),
     };
   });
+}
+
+export function setTransportMode(mode: "webusb" | "webserial") {
+  if (activeController || client.device.connected) return;
+  transportMode.value = mode;
+  client = createClient();
+  bumpDevice();
 }
 
 // ---- Navigation ---------------------------------------------------------------------------

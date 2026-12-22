@@ -6,6 +6,7 @@ const mockModule = "/@fs" + fileURLToPath(new URL("../helpers/device.ts", import
 async function skipSplash(page: Page) {
   await page.locator("#splash-skip").click();
   await expect(page.locator("#splash-screen")).toBeHidden();
+  await page.locator("#transport-mode").selectOption("webserial");
 }
 
 for (const first of ["control", "data"] as const) {
