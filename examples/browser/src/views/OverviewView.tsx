@@ -57,7 +57,7 @@ export function OverviewView() {
 
           <div class="flex flex-wrap items-center gap-3 pt-1">
             <label class="sr-only" for="transport-mode">{t("connection.transport")}</label>
-            <select id="transport-mode" class="h-10 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-sm text-[var(--text)]" value={transportMode.value} disabled={busy} onChange={event => setTransportMode((event.currentTarget as HTMLSelectElement).value as "webusb" | "webserial")}>
+            <select id="transport-mode" class="h-10 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-sm text-[var(--text)]" value={transportMode.value} disabled={busy || !!info} onChange={event => setTransportMode((event.currentTarget as HTMLSelectElement).value as "webusb" | "webserial")}>
               <option value="webusb">WebUSB</option>
               <option value="webserial" disabled={!isWebSerialSupported.value}>Web Serial</option>
             </select>

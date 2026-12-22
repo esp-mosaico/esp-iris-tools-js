@@ -54,7 +54,7 @@ export const zhCN = {
   support: {
     unsupported:
       "此页面需要支持 Web Serial 的桌面浏览器（如 Chrome、Edge），并通过 HTTPS 或 localhost 打开。",
-    linuxUdev: "Linux 用户请安装 ESP-IDF udev 规则后重新连接设备。",
+    linuxUdev: 'Linux 用户请将 `SUBSYSTEM=="usb", ATTR{idVendor}=="303a", ATTR{idProduct}=="4002", MODE="0660", TAG+="uaccess"` 写入 `/etc/udev/rules.d/99-esp-iris.rules`，重新加载 udev 规则后重连设备。',
   },
   connection: {
     transport: "USB 连接方式",

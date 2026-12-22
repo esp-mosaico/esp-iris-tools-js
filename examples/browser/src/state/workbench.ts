@@ -11,7 +11,6 @@ import {
   type IrisDevice,
   type PortSelectionRequest,
   type DeviceSelectionRequest,
-  browserUSB,
   type SerialPortLike,
   type SessionRoute,
 } from "esp-iris-tools";
@@ -179,7 +178,9 @@ export const rpcHistory = signal<RpcHistoryItem[]>([]);
 export const isBusy = computed(() => operation.value !== null);
 
 export const isSerialSupported = computed(
-  () => typeof navigator !== "undefined" && !!(navigator as Navigator & { usb?: unknown }).usb && window.isSecureContext,
+  () => typeof navigator !== "undefined" && window.isSecureContext && (transportMode.value === "webusb"
+    ? !!(navigator as Navigator & { usb?: unknown }).usb
+    : "serial" in navigator),
 );
 export const transportMode = signal<"webusb" | "webserial">("webusb");
 export const isWebSerialSupported = computed(
@@ -227,7 +228,10 @@ function appendLog(text: string) {
 }
 
 function createClient(): IrisClient {
-  const current = new IrisClient({ transport: transportMode.value, usb: browserUSB(), onDeviceSelection: requestReselection });
+  const current = new IrisClient({ transport: transportMode.value,
+    onDeviceSelection: request => requestReselection(request, () => client.requestDevice()),
+    onPortSelection: request => requestReselection(request, () => client.requestPort()),
+  });
   const decoder = new TextDecoder();
   current.device.on("console", bytes => {
     if (client === current) appendLog(decoder.decode(bytes, { stream: true }));
@@ -451,14 +455,14 @@ export async function disconnectDevice() {
   pushToast(translate => translate("connection.disconnectedNotice"), "info");
 }
 
-function requestReselection(request: PortSelectionRequest | DeviceSelectionRequest): Promise<any> {
+function requestReselection<T>(request: PortSelectionRequest | DeviceSelectionRequest, pick: () => Promise<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     let settled = false;
     const cleanup = () => {
       reselect.value = null;
       request.signal.removeEventListener("abort", aborted);
     };
-    const finish = (port?: any, error?: unknown) => {
+    const finish = (port?: T, error?: unknown) => {
       if (settled) return;
       settled = true;
       cleanup();
@@ -475,8 +479,7 @@ function requestReselection(request: PortSelectionRequest | DeviceSelectionReque
     const onChoose = () => {
       if (!reselect.value) return;
       reselect.value = { ...reselect.value, picking: true };
-      const selection = transportMode.value === "webusb" ? client.requestDevice() : client.requestPort();
-      selection.then(
+      pick().then(
         port => finish(port),
         error => {
           // Closing the browser port picker does not abandon the installation.

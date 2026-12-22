@@ -52,7 +52,7 @@ export const en = {
   support: {
     unsupported:
       "This workbench requires a desktop browser with Web Serial support (such as Chrome or Edge) opened over HTTPS or localhost.",
-    linuxUdev: "On Linux, install the ESP-IDF udev rules and reconnect the device.",
+    linuxUdev: 'For Linux access, add `SUBSYSTEM=="usb", ATTR{idVendor}=="303a", ATTR{idProduct}=="4002", MODE="0660", TAG+="uaccess"` to `/etc/udev/rules.d/99-esp-iris.rules`, then reload udev rules and reconnect.',
   },
   connection: {
     transport: "USB connection method",
