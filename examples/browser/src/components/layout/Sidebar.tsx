@@ -34,6 +34,7 @@ import {
   selectTab,
   supports,
   type NavTab,
+  usesWebUsb,
 } from "../../state/workbench";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
@@ -62,7 +63,7 @@ export function Sidebar() {
   const theme = themeSignal.value;
   const [copiedId, setCopiedId] = useState(false);
 
-  const showAddOtherLink = online && !(control && data) && (data || !!info?.dataAvailable);
+  const showAddOtherLink = !usesWebUsb.value && online && !(control && data) && (data || !!info?.dataAvailable);
   const canRefresh = !busy && online && supports(Capability.STATUS);
   const ThemeIcon = theme === "light" ? Sun : theme === "dark" ? Moon : Monitor;
 

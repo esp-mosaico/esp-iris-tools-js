@@ -9,6 +9,7 @@ test("browser connects to a mocked WebUSB ESP-Iris device", async ({ page }) => 
   await page.evaluate(async url => {
     const { MockDevice } = await import(url);
     const mock = new MockDevice("data");
+    (window as any).__mockData = mock;
     const alternate = {
       alternateSetting: 0, interfaceClass: 0xff, interfaceSubclass: 0, interfaceProtocol: 0,
       endpoints: [
@@ -44,4 +45,15 @@ test("browser connects to a mocked WebUSB ESP-Iris device", async ({ page }) => 
   await page.locator("#connect").click();
   await expect(page.locator("#data-link")).toHaveText("Online");
   await expect(page.locator("#device-name")).toHaveText("demo");
+  await page.locator("#tab-console").click();
+  await expect(page.locator("#send-command")).toBeDisabled();
+  await page.evaluate(() => {
+    const text = new TextEncoder().encode("USB log line\n");
+    const payload = new Uint8Array(16 + text.length);
+    new DataView(payload.buffer).setUint16(14, text.length, true);
+    payload.set(text, 16);
+    (window as any).__mockData.emit({ channel: 1, type: 1, payload });
+  });
+  await expect(page.locator("#logs")).toContainText("USB log line");
+  await expect(page.locator("#panel-console")).not.toContainText("Connect Control Port");
 });

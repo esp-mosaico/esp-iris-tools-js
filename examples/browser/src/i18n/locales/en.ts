@@ -51,7 +51,8 @@ export const en = {
   },
   support: {
     unsupported:
-      "This workbench requires a desktop browser with Web Serial support (such as Chrome or Edge) opened over HTTPS or localhost.",
+      "This workbench needs a desktop browser with WebUSB or Web Serial support, opened over HTTPS or localhost.",
+    webusbHint: "Use Chrome or Edge over HTTPS or localhost. If device access is denied, allow USB access in the browser prompt and check your Linux udev permissions.",
     linuxUdev: 'For Linux access, add `SUBSYSTEM=="usb", ATTR{idVendor}=="303a", ATTR{idProduct}=="4002", MODE="0660", TAG+="uaccess"` to `/etc/udev/rules.d/99-esp-iris.rules`, then reload udev rules and reconnect.',
   },
   connection: {
@@ -67,13 +68,14 @@ export const en = {
     notConnected: "Offline",
     connectControl: "Connect Control Port",
     connectData: "Connect Data Port",
-    connectAny: "Select Serial Port",
+    connectAny: "Connect USB Device",
     connecting: "Connecting to device…",
     reconnecting: "Reconnecting to device…",
     refreshingStatus: "Reading device status…",
     connectedBothNotice: "Both Control and Data ports are connected.",
     connectedDataNotice:
       "Data port connected. Files, firmware updates, and media are ready. Connect the Control port for text console commands.",
+    connectedUsbDataNotice: "USB device connected. Files, firmware updates, media, and device logs are ready. Text commands require Web Serial.",
     connectedControlNotice:
       "Control port connected. Console, RPC, and screenshots are ready. Connect the Data port for files, firmware updates, and live media.",
     reconnectedNotice: "Device reconnected.",
@@ -163,7 +165,8 @@ export const en = {
   },
   console: {
     title: "Console",
-    subtitle: "Live device logs over Control link; press Enter to send commands and use ↑/↓ for command history.",
+    subtitle: "Live device logs over Control; press Enter to send commands and use ↑/↓ for command history.",
+    usbSubtitle: "Live logs are available over USB Data. Text commands require a Web Serial Control link.",
     autoScroll: "Auto-scroll",
     copyLogs: "Copy",
     exportLogs: "Export .log",

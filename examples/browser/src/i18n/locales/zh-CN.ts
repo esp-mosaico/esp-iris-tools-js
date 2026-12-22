@@ -53,7 +53,8 @@ export const zhCN = {
   },
   support: {
     unsupported:
-      "此页面需要支持 Web Serial 的桌面浏览器（如 Chrome、Edge），并通过 HTTPS 或 localhost 打开。",
+      "此工作台需要支持 WebUSB 或 Web Serial 的桌面浏览器，并通过 HTTPS 或 localhost 打开。",
+    webusbHint: "请使用 HTTPS 或 localhost 上的 Chrome 或 Edge。设备访问被拒绝时，请在浏览器提示中允许 USB 访问，并检查 Linux udev 权限。",
     linuxUdev: 'Linux 用户请将 `SUBSYSTEM=="usb", ATTR{idVendor}=="303a", ATTR{idProduct}=="4002", MODE="0660", TAG+="uaccess"` 写入 `/etc/udev/rules.d/99-esp-iris.rules`，重新加载 udev 规则后重连设备。',
   },
   connection: {
@@ -69,13 +70,14 @@ export const zhCN = {
     notConnected: "未连接",
     connectControl: "连接控制端口",
     connectData: "连接数据端口",
-    connectAny: "选择设备串口",
+    connectAny: "连接 USB 设备",
     connecting: "正在连接设备…",
     reconnecting: "正在重新连接…",
     refreshingStatus: "正在读取设备状态…",
     connectedBothNotice: "控制端口和数据端口均已连接。",
     connectedDataNotice:
       "数据端口已连接，可使用文件、固件更新和媒体功能。文本命令需连接控制端口。",
+    connectedUsbDataNotice: "USB 设备已连接，可使用文件、固件更新、媒体和设备日志。文本命令需要 Web Serial。",
     connectedControlNotice:
       "控制端口已连接，可使用控制台、RPC 和截图。文件、固件更新和持续媒体需连接数据端口。",
     reconnectedNotice: "设备已重新连接。",
@@ -159,7 +161,8 @@ export const zhCN = {
   },
   console: {
     title: "控制台",
-    subtitle: "实时显示设备日志；按回车发送命令，支持 ↑/↓ 方向键切换历史命令。",
+    subtitle: "通过控制链路查看实时设备日志；按回车发送命令，使用 ↑/↓ 浏览命令历史。",
+    usbSubtitle: "可通过 USB 数据链路查看实时日志；文本命令需要 Web Serial 控制链路。",
     autoScroll: "自动滚动",
     copyLogs: "复制日志",
     exportLogs: "导出 .log",

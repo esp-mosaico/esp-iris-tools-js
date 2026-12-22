@@ -8,7 +8,7 @@ import { ReselectDialog } from "./components/ui/ReselectDialog";
 import { SplashScreen } from "./components/ui/SplashScreen";
 import { ToastStack } from "./components/ui/ToastStack";
 import { useI18n } from "./i18n";
-import { activeTab, isSerialSupported } from "./state/workbench";
+import { activeTab, isSerialSupported, usesWebUsb } from "./state/workbench";
 import { AdvancedView } from "./views/AdvancedView";
 import { ConsoleView } from "./views/ConsoleView";
 import { FilesView } from "./views/FilesView";
@@ -39,7 +39,7 @@ export function App() {
               class="mb-6 max-w-5xl rounded-xl px-4 py-3 bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-sm flex items-start gap-2.5"
             >
               <AlertTriangle class="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-              <span>{t("support.unsupported")}{linux && <><br /><span id="linux-udev-help">{t("support.linuxUdev")}</span></>}</span>
+              <span>{t("support.unsupported")}{usesWebUsb.value && <><br />{t("support.webusbHint")}{linux && <><br /><span id="linux-udev-help">{t("support.linuxUdev")}</span></>}</>}</span>
             </div>
           )}
 

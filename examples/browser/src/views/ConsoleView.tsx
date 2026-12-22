@@ -15,6 +15,7 @@ import {
   exportConsoleLogs,
   pushToast,
   sendConsoleCommand,
+  usesWebUsb,
 } from "../state/workbench";
 import { Button } from "../components/ui/Button";
 import { LinkGate } from "../components/ui/LinkGate";
@@ -22,6 +23,7 @@ import { LinkGate } from "../components/ui/LinkGate";
 export function ConsoleView() {
   const { t } = useI18n();
   const { online, control } = deviceSnapshot.value;
+  const usbLogsOnly = usesWebUsb.value && deviceSnapshot.value.data && !control;
   const logs = consoleLogs.value;
   const history = consoleHistory.value;
 
@@ -73,7 +75,7 @@ export function ConsoleView() {
   return (
     <section id="panel-console" class="flex flex-col gap-4 max-w-5xl">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <p class="text-sm text-[var(--text-secondary)]">{t("console.subtitle")}</p>
+        <p class="text-sm text-[var(--text-secondary)]">{t(usesWebUsb.value ? "console.usbSubtitle" : "console.subtitle")}</p>
         <div class="flex flex-wrap items-center gap-2 shrink-0">
           <Button
             variant={autoScroll ? "primary" : "secondary"}
@@ -98,7 +100,7 @@ export function ConsoleView() {
         </div>
       </div>
 
-      {!online ? <LinkGate require="any" /> : !control ? <LinkGate require="control" /> : null}
+      {!online ? <LinkGate require="any" /> : !control && !usbLogsOnly ? <LinkGate require="control" /> : null}
 
       <div class="workbench-surface rounded-xl overflow-hidden flex flex-col">
         <pre

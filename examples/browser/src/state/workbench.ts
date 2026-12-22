@@ -183,6 +183,7 @@ export const isSerialSupported = computed(
     : "serial" in navigator),
 );
 export const transportMode = signal<"webusb" | "webserial">("webusb");
+export const usesWebUsb = computed(() => transportMode.value === "webusb");
 export const isWebSerialSupported = computed(
   () => typeof navigator !== "undefined" && "serial" in navigator && window.isSecureContext,
 );
@@ -235,6 +236,12 @@ function createClient(): IrisClient {
   const decoder = new TextDecoder();
   current.device.on("console", bytes => {
     if (client === current) appendLog(decoder.decode(bytes, { stream: true }));
+  });
+  current.device.on("frame", frame => {
+    if (client !== current || frame.channel !== Channel.LOG || frame.type !== 1 || frame.payload.length < 16) return;
+    const length = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength).getUint16(14, true);
+    if (length > frame.payload.length - 16) return;
+    appendLog(decoder.decode(frame.payload.subarray(16, 16 + length), { stream: true }));
   });
   current.device.on("connection", event => {
     if (client !== current) return;
@@ -362,16 +369,6 @@ async function runOperation(
 // ---- Connection management ----------------------------------------------------------------
 
 /** Browser device pickers must be called synchronously inside the click handler. */
-function pickPort(): Promise<any> {
-  try {
-    const selection = transportMode.value === "webusb" ? client.requestDevice() : client.requestPort();
-    selection.catch(() => {});
-    return selection;
-  } catch (error) {
-    return Promise.reject(error);
-  }
-}
-
 async function refreshDeviceStatusInternal(signal: AbortSignal) {
   if (client.device.connected && client.device.supports(Capability.STATUS)) {
     deviceStatus.value = await client.device.control.status({ signal });
@@ -380,26 +377,39 @@ async function refreshDeviceStatusInternal(signal: AbortSignal) {
 
 export function connectSelectedPort() {
   if (activeController) return;
-  const selection = pickPort();
+  const mode = transportMode.value;
+  if (mode === "webusb") {
+    const selection = client.requestDevice();
+    selection.catch(() => {});
+    void runOperation(translate => translate("connection.connecting"), async signal => {
+      await client.connectUSB(await selection, signal);
+      return finishConnect(signal);
+    }).then(ok => { if (ok) loadFilesIfVisible(); });
+    return;
+  }
+  const selection = client.requestPort();
+  selection.catch(() => {});
   void runOperation(
     translate => translate("connection.connecting"),
     async signal => {
-      if (transportMode.value === "webusb") await client.connectUSB(await selection as never, signal);
-      else await client.connect(await selection, "auto", signal);
-      dataWanted = client.device.hasLink("data");
-      await refreshDeviceStatusInternal(signal);
-      const hasCtrl = client.device.hasLink("control");
-      const hasData = client.device.hasLink("data");
-      return translate =>
-        hasCtrl && hasData
-          ? translate("connection.connectedBothNotice")
-          : hasData
-            ? translate("connection.connectedDataNotice")
-            : translate("connection.connectedControlNotice");
+      await client.connect(await selection, "auto", signal);
+      return finishConnect(signal);
     },
   ).then(ok => {
     if (ok) loadFilesIfVisible();
   });
+}
+
+async function finishConnect(signal: AbortSignal) {
+  dataWanted = client.device.hasLink("data");
+  await refreshDeviceStatusInternal(signal);
+  const hasCtrl = client.device.hasLink("control");
+  const hasData = client.device.hasLink("data");
+  return (translate: TranslateFn) => hasCtrl && hasData
+    ? translate("connection.connectedBothNotice")
+    : hasData
+      ? translate(transportMode.value === "webusb" ? "connection.connectedUsbDataNotice" : "connection.connectedDataNotice")
+      : translate("connection.connectedControlNotice");
 }
 
 export function reconnectDevice() {

@@ -27,6 +27,7 @@ import {
   setTransportMode,
   transportMode,
   isWebSerialSupported,
+  usesWebUsb,
 } from "../state/workbench";
 import { Button } from "../components/ui/Button";
 
@@ -125,7 +126,7 @@ export function OverviewView() {
       ? calcUsedRatio(currentStatus.freeSpiram, currentStatus.totalSpiram)
       : null;
 
-  const showAddOtherLink = online && !(control && data) && (data || info.dataAvailable);
+  const showAddOtherLink = !usesWebUsb.value && online && !(control && data) && (data || info.dataAvailable);
   const showControlOnly = control && !data && !info.dataAvailable;
   const canRefresh = !busy && online && supports(Capability.STATUS);
 
