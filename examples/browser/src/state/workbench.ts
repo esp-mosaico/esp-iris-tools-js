@@ -139,6 +139,10 @@ let lastFrame: ImageFrame | undefined;
 export const activeTab = signal<NavTab>("overview");
 export const mobileNavOpen = signal(false);
 export const deviceRevision = signal(0);
+export const wireMode = computed(() => {
+  void deviceRevision.value;
+  return client.device.wireMode;
+});
 export const deviceStatus = signal<DeviceStatus | undefined>(undefined);
 export const operation = signal<ActiveOperation | null>(null);
 export const toasts = signal<ToastItem[]>([]);
@@ -218,6 +222,7 @@ export const deviceSnapshot = computed(() => {
 
 export function supports(capability: bigint, route: SessionRoute = "any"): boolean {
   void deviceRevision.value;
+  if (route === "data") return client.device.canUseData(capability);
   return client.device.supports(capability, route);
 }
 
@@ -250,6 +255,9 @@ function createClient(): IrisClient {
       filesState.value = { ...filesState.value, stale: true };
     }
     bumpDevice();
+  });
+  current.device.on("wireModeChanged", () => {
+    if (client === current) bumpDevice();
   });
   return current;
 }
@@ -711,6 +719,24 @@ export async function sendConsoleCommand(line: string): Promise<boolean> {
   }
 }
 
+export async function enterDataMode(): Promise<void> {
+  if (operation.value) return;
+  try {
+    await client.device.enterDataMode();
+  } catch (error) {
+    pushErrorToast(error);
+  }
+}
+
+export async function exitDataMode(): Promise<void> {
+  if (operation.value) return;
+  try {
+    await client.device.exitDataMode();
+  } catch (error) {
+    pushErrorToast(error);
+  }
+}
+
 export function clearConsoleLogs() {
   consoleLogs.value = "";
 }
@@ -749,8 +775,7 @@ export function loadFilesIfVisible() {
   if (
     activeTab.value !== "files" ||
     !filesState.value.stale ||
-    !client.device.hasLink("data") ||
-    !client.device.supports(Capability.FILE, "data")
+    !client.device.canUseData(Capability.FILE)
   ) {
     return;
   }
@@ -958,7 +983,7 @@ export function getInstallMethodBlocker(
     if (prepared.bundle.signatureVerified) return translate("firmware.blockerNandSigned");
     if (d.info && !isMosaico) return translate("firmware.blockerNandMosaico");
     if (d.connected && d.info?.firmwareRole !== 2) return translate("firmware.blockerNandRole");
-    if (d.hasLink("data") && !d.supports(Capability.FILE, "data")) {
+    if (!d.canUseData(Capability.FILE)) {
       return translate("firmware.blockerNoFileService");
     }
   } else if (d.hasLink("data")) {
@@ -969,7 +994,7 @@ export function getInstallMethodBlocker(
     }
     if (
       !enterRecovery &&
-      !d.supports(prepared.kind === "bundle" ? Capability.SYSTEM_UPDATE : Capability.OTA, "data")
+      !d.canUseData(prepared.kind === "bundle" ? Capability.SYSTEM_UPDATE : Capability.OTA)
     ) {
       return translate("firmware.blockerNoUpdateCap");
     }

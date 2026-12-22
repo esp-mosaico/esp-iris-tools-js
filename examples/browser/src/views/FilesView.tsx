@@ -41,7 +41,7 @@ export function FilesView() {
   const [filterText, setFilterText] = useState("");
   const [dragging, setDragging] = useState(false);
 
-  const hasFileService = data && supports(Capability.FILE, "data");
+  const hasFileService = supports(Capability.FILE, "data");
   const ready = hasFileService && !state.stale;
   const controlsDisabled = busy || !ready || !state.volume;
 

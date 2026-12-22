@@ -41,7 +41,7 @@ SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="303a", ATTR{idPro
 
 ### Web Serial
 
-显式选用 Web Serial 的应用仍可使用 `requestPort()`、`getPorts()`、`connect(port)` 和 `onPortSelection`。旧固件的双 CDC 数据口或 UART/JTAG 控制口也可通过这些 API 连接。WebUSB 连接失败时需要用户明确选择 Web Serial 模式。
+显式选用 Web Serial 的应用仍可使用 `requestPort()`、`getPorts()`、`connect(port)` 和 `onPortSelection`。双 CDC 固件连接控制口后，支持 `CONSOLE_DATA_SWITCH` 的设备可自动进入二进制模式以服务数据请求；独立数据口会优先承接数据请求。应用也可通过 `device.enterDataMode()` 和 `device.exitDataMode()` 手动切换，并观察 `device.wireMode` / `wireModeChanged`。控制台输入在二进制模式期间不可用。旧固件的双 CDC 数据口或 UART/JTAG 控制口也可通过这些 API 连接。WebUSB 连接失败时需要用户明确选择 Web Serial 模式。
 
 ```ts
 const client = new IrisClient({
