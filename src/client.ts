@@ -147,8 +147,16 @@ export class IrisClient {
           await delay(100, signal); continue;
         }
         let role: LinkRole | undefined;
-        if (options.data && !this.device.hasLink("data")) role = "data";
-        else if (!this.device.connected) role = this.ports.has("data") && !this.ports.has("control") ? "data" : "control";
+        if (!this.device.connected) {
+          role = this.ports.has("data") && (options.data || !this.ports.has("control")) ? "data"
+            : this.ports.has("control") || !options.data ? "control" : "data";
+        } else if (options.data && !this.device.hasLink("data")) {
+          if (this.device.canUseData()) {
+            await this.device.ensureDataSession(undefined, { signal, timeoutMs: Math.max(1, end - performance.now()) });
+            return this.device;
+          }
+          role = "data";
+        }
         if (!role) return this.device;
         let port = this.ports.get(role);
         try {

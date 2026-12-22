@@ -11,7 +11,7 @@ export class MockDevice implements ByteTransport {
   label = "test"; closed = false; sessionId: number; bootId = BOOT_ID; deviceId = DEVICE_ID.slice();
   firmwareHash = new Uint8Array(32).fill(0x33);
   projectName = "demo"; appVersion = "0.2.0"; firmwareRole = 2;
-  caps = Object.values(Capability).reduce((a, b) => a | b, 0n);
+  caps = Object.values(Capability).reduce((a, b) => a | b, 0n) & ~Capability.CONSOLE_DATA_SWITCH;
   frames: Frame[] = []; writes: Uint8Array[] = []; owner?: Uint8Array;
   rpcDelay = 0; drop?: (frame: Frame) => boolean; corrupt?: (frame: Frame) => Frame;
   onRequest?: (frame: Frame, device: MockDevice) => Promise<boolean> | boolean;
@@ -36,7 +36,7 @@ export class MockDevice implements ByteTransport {
     const sequence = (this.sequences.get(frame.channel) ?? 0) + 1; this.sequences.set(frame.channel, sequence);
     let f: Frame = { sessionId: this.sessionId, requestId: 0, streamId: 0, sequence, payload: new Uint8Array(), flags: 0, ...frame };
     if (this.drop?.(f)) return; f = this.corrupt?.(f) ?? f;
-    this.push(this.role === "control" ? encodeRecord(f, false) : encodeFrame(f));
+    this.push(this.decoder instanceof ConsoleDecoder ? encodeRecord(f, false) : encodeFrame(f));
   }
   push(bytes: Uint8Array) {
     // Exercise every parser through uneven USB/serial read boundaries.
@@ -63,6 +63,13 @@ export class MockDevice implements ByteTransport {
         } continue;
       }
       if (f.channel === 0) {
+        if (f.type === C.SWITCH_DATA || f.type === C.SWITCH_CONSOLE) {
+          if (!(this.caps & Capability.CONSOLE_DATA_SWITCH) || f.payload.length || this.role !== "control") throw new Error("Unexpected switch");
+          const enter = f.type === C.SWITCH_DATA;
+          if (enter !== (this.decoder instanceof ConsoleDecoder)) throw new Error("Wrong encoding");
+          this.reply(f, enter ? C.SWITCH_DATA_ACK : C.SWITCH_CONSOLE_ACK);
+          this.decoder = enter ? new FrameDecoder() : new ConsoleDecoder(true);
+        }
         if (f.type === C.CREDIT) continue;
         if (f.type === C.PING) this.reply(f, C.PONG, f.payload);
         if (f.type === C.STATUS_REQUEST) this.reply(f, C.STATUS_RESPONSE, encodeTlv([[T.BOOT_ID, new Writer().u64(this.bootId).finish()], [T.UPTIME_US, new Writer().u64(100000n).finish()]]));
