@@ -10,6 +10,7 @@ import { parseHello, type DeviceInfo, type LinkRole } from "./info";
 export interface RequestOptions { timeoutMs?: number; signal?: AbortSignal; streamId?: number; readOnly?: boolean; }
 export interface SessionOptions {
   role: LinkRole | "auto"; ownerId: Uint8Array; timeoutMs?: number;
+  keepaliveMs?: number;
   expectedDeviceId?: string; expectedBootId?: bigint; forbiddenSessionId?: number;
   validateHello?: (info: DeviceInfo) => void;
 }
@@ -38,6 +39,8 @@ export class IrisSession extends Emitter<SessionEvents> {
   private requestId = 0; private started = false; private rawOffset = 0n;
   private reopenId?: number; private reopenRequested = false;
   private probe?: ReturnType<typeof setInterval>;
+  private keepalive?: ReturnType<typeof setInterval>;
+  private pingPending = false;
   private closing?: Promise<void>; private readerTask?: Promise<void>;
   private readyResolve!: (info: DeviceInfo) => void; private readyReject!: (error: unknown) => void;
   private readyPromise: Promise<DeviceInfo>;
@@ -47,6 +50,7 @@ export class IrisSession extends Emitter<SessionEvents> {
     super(); check(options.ownerId.length === 16 && options.ownerId.some(Boolean), "Invalid owner token");
     check(options.role === "control" || options.role === "data" || options.role === "auto", "Invalid link role");
     check(options.timeoutMs === undefined || Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 && options.timeoutMs <= 0x7fffffff, "Invalid handshake timeout");
+    check(options.keepaliveMs === undefined || Number.isFinite(options.keepaliveMs) && options.keepaliveMs > 0 && options.keepaliveMs <= 0x7fffffff, "Invalid keepalive interval");
     this.owner = options.ownerId.slice();
     this.decoder = options.role === "control" ? new ConsoleDecoder() : new FrameDecoder();
     if (options.role === "auto") this.detection = { console: new ConsoleDecoder(), binary: new FrameDecoder(), chunks: [], bytes: 0 };
@@ -84,7 +88,7 @@ export class IrisSession extends Emitter<SessionEvents> {
   private async readLoop(): Promise<void> {
     try {
       while (this.state !== "closed") {
-        const bytes = await this.transport.read(); if (bytes === null) throw new IrisError("DISCONNECTED", "Serial endpoint disconnected");
+        const bytes = await this.transport.read(); if (bytes === null) throw new IrisError("DISCONNECTED", "Transport disconnected");
         if (this.detection) {
           const detection = this.detection;
           detection.chunks.push(bytes.slice()); detection.bytes += bytes.length;
@@ -152,6 +156,14 @@ export class IrisSession extends Emitter<SessionEvents> {
         if (this.probe) clearInterval(this.probe);
         this.state = "ready";
         if (this.role === "data") { this.logCredit = 256 * 1024; await this.credit(Channel.LOG, this.logCredit); }
+        if (this.state !== "ready") return;
+        if (this.options.keepaliveMs !== undefined) this.keepalive = setInterval(() => {
+          if (this.pingPending || this.state !== "ready") return;
+          this.pingPending = true;
+          void this.request(Channel.CONTROL, C.PING, new Uint8Array(), { readOnly: true, timeoutMs: 5000 })
+            .then(frame => check(frame.type === C.PONG && frame.payload.length === 0, "Invalid keepalive pong"))
+            .catch(error => this.close(error)).finally(() => { this.pingPending = false; });
+        }, this.options.keepaliveMs);
         this.readyResolve(this.info); this.emit("ready", this.info); this.emit("state", "ready");
       }
       return;
@@ -234,7 +246,7 @@ export class IrisSession extends Emitter<SessionEvents> {
   }
   close(reason: unknown = new IrisError("DISCONNECTED", "Session closed")): Promise<void> {
     if (this.closing) return this.closing;
-    this.state = "closed"; if (this.probe) clearInterval(this.probe); clearTimeout(this.probeStart); this.detection = undefined;
+    this.state = "closed"; clearInterval(this.keepalive); if (this.probe) clearInterval(this.probe); clearTimeout(this.probeStart); this.detection = undefined;
     this.readyReject(reason); for (const p of this.pending.values()) p.reject(reason); this.pending.clear();
     if (this.decoder instanceof ConsoleDecoder) { const tail = this.decoder.finish(); if (tail.length) this.emit("console", tail); }
     this.closing = this.transport.close().catch(() => {});

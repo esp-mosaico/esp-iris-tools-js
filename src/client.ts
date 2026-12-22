@@ -3,29 +3,75 @@ import { IrisDevice } from "./device/device";
 import { check, IrisError, throwIfAborted } from "./errors";
 import type { LinkRole } from "./session/info";
 import { IrisSession } from "./session/session";
-import type { ByteTransport, SerialPortLike, SerialProvider } from "./transport/types";
+import type { ByteTransport, SerialPortLike, SerialProvider, USBDeviceFilter, USBDeviceLike, USBProvider } from "./transport/types";
+import { browserUSB, IRIS_USB_FILTER, WebUSBTransport, type USBOpenOptions } from "./transport/web-usb";
 import { browserSerial, WebSerialTransport, type SerialOpenOptions } from "./transport/web-serial";
 export interface PortSelectionRequest {
   role: LinkRole; deviceId?: string; previousBootId?: bigint; reason: unknown; signal: AbortSignal;
 }
 export type PortSelector = (request: PortSelectionRequest) => Promise<SerialPortLike>;
+export interface DeviceSelectionRequest extends PortSelectionRequest { role: "data"; }
+export type DeviceSelector = (request: DeviceSelectionRequest) => Promise<USBDeviceLike>;
+export type ClientTransport = "webusb" | "webserial";
 export interface ClientOptions {
+  transport?: ClientTransport; usb?: USBProvider; usbOptions?: Omit<USBOpenOptions, "usb" | "signal" | "sessionControls">;
+  /** The application calls requestDevice() from a button's user gesture. */
+  onDeviceSelection?: DeviceSelector;
   serial?: SerialProvider; serialOptions?: SerialOpenOptions; handshakeTimeoutMs?: number;
   /** The application renders a button; it must call requestPort() from that button's user gesture. */
   onPortSelection?: PortSelector;
 }
 export interface ReconnectOptions {
   signal?: AbortSignal; timeoutMs?: number; previousBootId?: bigint; data?: boolean;
-  onPortSelection?: PortSelector; selectionDelayMs?: number;
+  onPortSelection?: PortSelector; onDeviceSelection?: DeviceSelector; selectionDelayMs?: number;
 }
 export class IrisClient {
   readonly device = new IrisDevice();
   private readonly owner = crypto.getRandomValues(new Uint8Array(16));
   private ports = new Map<LinkRole, SerialPortLike>(); private lifecycle = new Mutex(); private generation = 0;
   private opening = new Set<IrisSession>();
+  private openingUSB = new Set<AbortController>();
+  private usbDevice?: USBDeviceLike;
+  private connectedTransport?: ClientTransport;
   private reconnecting = new Set<AbortController>();
   private reconnection = new Mutex();
   constructor(readonly options: ClientOptions = {}) {}
+  get transport(): ClientTransport {
+    return this.connectedTransport ?? this.options.transport ??
+      (this.options.usb || this.options.onDeviceSelection || !(this.options.serial || this.options.onPortSelection) ? "webusb" : "webserial");
+  }
+  get usb(): USBProvider { return this.options.usb ?? browserUSB(); }
+  /** Call directly from a user gesture. */
+  requestDevice(filters: USBDeviceFilter[] = [IRIS_USB_FILTER]): Promise<USBDeviceLike> { return this.usb.requestDevice({ filters }); }
+  getDevices(): Promise<USBDeviceLike[]> { return this.usb.getDevices(); }
+  /** WebUSB provides the binary data link, including control RPCs and updates. */
+  connectUSB(device: USBDeviceLike, signal?: AbortSignal): Promise<IrisDevice> {
+    return this.connectUSBSelected(device, signal);
+  }
+  private async connectUSBSelected(device: USBDeviceLike, signal?: AbortSignal, previousBootId?: bigint): Promise<IrisDevice> {
+    const generation = this.generation;
+    throwIfAborted(signal);
+    const scope = new AbortController(); this.openingUSB.add(scope);
+    const cancel = () => scope.abort(signal?.reason);
+    signal?.addEventListener("abort", cancel, { once: true });
+    try {
+      return await this.lifecycle.run(async () => {
+        const connectionSignal = scope.signal;
+        check(generation === this.generation, "Connection cancelled");
+        if (this.connectedTransport === "webusb" && this.usbDevice === device && this.device.hasLink("data") &&
+          (previousBootId === undefined || this.device.info?.bootId !== previousBootId)) return this.device;
+        await this.device.close(); throwIfAborted(connectionSignal);
+        const usb = this.options.usb ?? (typeof navigator !== "undefined" ? (navigator as { usb?: USBProvider }).usb : undefined);
+        const transport = await WebUSBTransport.open(device, { ...this.options.usbOptions, usb, signal: connectionSignal });
+        try {
+          throwIfAborted(connectionSignal); check(generation === this.generation, "Connection cancelled");
+          const connected = await this.attachTransport(transport, "data", connectionSignal, generation, { previousBootId, keepaliveMs: 2000 });
+          check(generation === this.generation && connected.hasLink("data"), "Connection cancelled");
+          this.usbDevice = device; this.connectedTransport = "webusb"; return connected;
+        } catch (error) { await transport.close().catch(() => {}); throw error; }
+      }, scope.signal);
+    } finally { signal?.removeEventListener("abort", cancel); this.openingUSB.delete(scope); }
+  }
   get serial(): SerialProvider { return this.options.serial ?? browserSerial(); }
   /** Call directly from a user gesture. No authorization dialog is opened by connect(). */
   requestPort(filters = [{ usbVendorId: 0x303a, usbProductId: 0x4002 }]): Promise<SerialPortLike> { return this.serial.requestPort({ filters }); }
@@ -34,6 +80,7 @@ export class IrisClient {
     const generation = this.generation;
     return this.lifecycle.run(async () => {
       throwIfAborted(signal); check(generation === this.generation, "Connection cancelled");
+      if (this.connectedTransport === "webusb") await this.device.close();
       for (const [otherRole, other] of this.ports) {
         check(other !== port || role === "auto" || otherRole === role, "A serial port cannot serve both Iris roles");
         if (role === "auto" && other === port && this.device.hasLink(otherRole)) return this.device;
@@ -46,15 +93,17 @@ export class IrisClient {
         const device = await this.attachTransport(transport, role, signal, generation);
         const connectedRole = (["control", "data"] as const).find(r => device.hasLink(r) && device.session(r).transport === transport);
         check(generation === this.generation && connectedRole, "Connection cancelled");
-        this.ports.set(connectedRole, port); return device;
+        this.ports.set(connectedRole, port); this.connectedTransport = "webserial"; return device;
       } catch (error) { await transport.close().catch(() => {}); throw error; }
     }, signal);
   }
   /** Useful for embedding and deterministic testing; supplied transport ownership transfers to the client. */
-  async attachTransport(transport: ByteTransport, role: LinkRole | "auto" = "auto", signal?: AbortSignal, generation = this.generation): Promise<IrisDevice> {
+  async attachTransport(transport: ByteTransport, role: LinkRole | "auto" = "auto", signal?: AbortSignal, generation = this.generation,
+    constraints: { previousBootId?: bigint; keepaliveMs?: number } = {}): Promise<IrisDevice> {
     const session = new IrisSession(transport, { role, ownerId: this.owner, timeoutMs: this.options.handshakeTimeoutMs,
-      expectedDeviceId: this.device.info?.deviceId,
+      expectedDeviceId: this.device.info?.deviceId, keepaliveMs: constraints.keepaliveMs,
       validateHello: info => {
+        check(constraints.previousBootId === undefined || info.bootId !== constraints.previousBootId, "Device has not rebooted");
         const peerRole = info.role === "data" ? "control" : "data";
         if (!this.device.hasLink(peerRole)) return;
         const peer = this.device.session(peerRole).info!;
@@ -88,6 +137,9 @@ export class IrisClient {
     const signal = scope.signal;
     let lastError: unknown;
     try {
+      const transport = !this.connectedTransport && this.options.transport === undefined && !this.options.usb && !this.options.onDeviceSelection && options.onPortSelection && !options.onDeviceSelection
+        ? "webserial" : this.transport;
+      if (transport === "webusb") return await this.reconnectUSB(options, signal, end, selectionDelay, generation);
       while (true) {
         throwIfAborted(signal);
         check(generation === this.generation, "Reconnect cancelled");
@@ -123,9 +175,49 @@ export class IrisClient {
       this.reconnecting.delete(scope); scope.abort(new DOMException("Reconnect finished", "AbortError"));
     }
   }
+  private async reconnectUSB(options: ReconnectOptions, signal: AbortSignal, end: number, selectionDelay: number, generation: number): Promise<IrisDevice> {
+    const selector = options.onDeviceSelection ?? this.options.onDeviceSelection;
+    const remembered = this.usbDevice;
+    let firstFailure: number | undefined, lastError: unknown;
+    while (true) {
+      throwIfAborted(signal); check(generation === this.generation, "Reconnect cancelled");
+      if (this.device.hasLink("data")) {
+        if (options.previousBootId === undefined || this.device.info?.bootId !== options.previousBootId) return this.device;
+        await delay(100, signal); continue;
+      }
+      try {
+        const authorized = await abortable(this.getDevices(), Math.max(1, end - performance.now()), signal);
+        const candidates = remembered ? authorized.filter(candidate => candidate === remembered || (
+          !!remembered.serialNumber && candidate.serialNumber === remembered.serialNumber &&
+          candidate.vendorId === remembered.vendorId && candidate.productId === remembered.productId
+        )) : [];
+        for (const candidate of candidates) {
+          try { return await this.connectUSBSelected(candidate, signal, options.previousBootId); }
+          catch (error) { throwIfAborted(signal); lastError = error; }
+        }
+        const now = performance.now(); firstFailure ??= now;
+        if (!remembered || selector && now - firstFailure >= selectionDelay) {
+          if (!selector) throw new IrisError("SELECTION_REQUIRED", "Select the USB device");
+          const selected = await abortable(selector({ role: "data", deviceId: this.device.info?.deviceId,
+            previousBootId: options.previousBootId, reason: lastError, signal }), Math.max(1, end - performance.now()), signal);
+          throwIfAborted(signal);
+          return await this.connectUSBSelected(selected, signal, options.previousBootId);
+        }
+      } catch (error) {
+        throwIfAborted(signal);
+        if (error instanceof IrisError && ["SELECTION_REQUIRED", "UNSUPPORTED"].includes(error.code)) throw error;
+        if (error instanceof DOMException && (error.name === "NotFoundError" || error.name === "AbortError")) throw error;
+        lastError = error; firstFailure ??= performance.now();
+      }
+      await delay(250, signal);
+    }
+  }
   async close(): Promise<void> {
     this.generation++;
+    const pendingUSB = this.openingUSB.size > 0;
+    for (const scope of this.openingUSB) scope.abort(new IrisError("DISCONNECTED", "Client closed"));
     for (const scope of this.reconnecting) scope.abort(new IrisError("DISCONNECTED", "Client closed"));
     await Promise.all([...this.opening].map(s => s.close())); await this.device.close();
+    if (pendingUSB) await this.lifecycle.run(async () => {});
   }
 }
