@@ -1,11 +1,12 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { afterEach, expect, it } from "vitest";
 import { IrisClient } from "../src/client";
+import { DeviceError } from "../src/errors";
 import { OtaWorkflow } from "../src/workflows/ota";
-import { MosaicoClient } from "../src/extensions/mosaico";
+import { MosaicoClient, inspectIdeaRelease } from "../src/extensions/mosaico";
 import { inspectIrisFw } from "../src/bundle";
 import { ControlType as C, OtaType as O, SystemUpdateType as U } from "../src/protocol/constants";
-import { hex, Reader, unhex, Writer } from "../src/protocol/bytes";
+import { concat, hex, Reader, unhex, utf8, Writer } from "../src/protocol/bytes";
 import { MockDevice } from "./helpers/device";
 import { bundleFixture } from "./helpers/bundle";
 const clients: IrisClient[] = [];
@@ -160,8 +161,12 @@ it.each([false, true])("IDEA import waits for the matching result; NOR opt-in is
     const input = r.take(n); let output: Uint8Array;
     if (service !== 0x1202) return false;
     if (method === 11) {
-      started++; expect(input[64]).toBe(installNor ? 1 : 0);
-      expect(new TextDecoder().decode(input.slice(0, 64))).toBe(bundle.manifestSha256);
+      started++;
+      const req = JSON.parse(new TextDecoder().decode(input)) as Record<string, unknown>;
+      expect(req.manifest_sha256).toBe(bundle.manifestSha256);
+      expect(req.install_nor).toBe(installNor);
+      expect(req.name).toBe("demo");
+      expect(req.signed_release).toBeUndefined();
       output = new Writer().u32(10).finish();
     } else if (method === 12) {
       if (started) polls++;
@@ -189,4 +194,356 @@ it("IDEA import probes old firmware before uploading files", async () => {
   };
   await expect(new MosaicoClient(client).saveToIdeas(bundle)).rejects.toMatchObject({ code: "DEVICE" });
   expect(data.frames.some(f => f.channel === 5)).toBe(false);
+});
+
+async function signedIdeaReleaseFixture() {
+  const fw = ideaBundleFixture();
+  const fwManifest = fw.members["manifest.json"]!;
+  const fwSha = hex(sha256(fwManifest));
+  const keyPair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const rawPub = new Uint8Array(await crypto.subtle.exportKey("raw", keyPair.publicKey));
+  const pubHex = hex(rawPub);
+
+  const files = new Map<string, Uint8Array>();
+  files.set("firmware/manifest.json", fwManifest);
+  for (const c of fw.manifest.components as { file: string }[]) {
+    files.set(`firmware/${c.file}`, fw.members[c.file]!);
+  }
+  const makeLocale = (locale: "zh-CN" | "en") => {
+    const display = utf8.encode(JSON.stringify({ schema: "mosaico-ideas/display/1", locale }));
+    const font = utf8.encode(`font-${locale}`);
+    files.set(`device/${locale}/display.json`, display);
+    files.set(`device/${locale}/font.mif`, font);
+    return {
+      display: { path: `device/${locale}/display.json`, size: display.length, sha256: hex(sha256(display)) },
+      assets: [{ path: `device/${locale}/font.mif`, size: font.length, sha256: hex(sha256(font)) }],
+    };
+  };
+  const rootManifest = utf8.encode(JSON.stringify({
+    schema: "mosaico-ideas/device-release/1",
+    release_id: "rel-2026-1",
+    author: "Mosaico Team",
+    application: { id: "demo-app", code: "042731" },
+    firmware: { manifest: { path: "firmware/manifest.json", size: fwManifest.length, sha256: fwSha } },
+    device: { profile: "esp-mosaico/v2", default_locale: "zh-CN", presentations: [makeLocale("zh-CN"), makeLocale("en")] },
+  }));
+  const message = concat(utf8.encode("mosaico-ideas/device-release/1\0"), rootManifest);
+  const rawSig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, keyPair.privateKey, message.slice().buffer));
+  const signature = utf8.encode(JSON.stringify({
+    schema: "mosaico-ideas/release-signature/1",
+    algorithm: "ecdsa-p256-sha256",
+    key_id: "mosaico-ideas-2026-1",
+    manifest_sha256: hex(sha256(rootManifest)),
+    signature: hex(rawSig),
+  }));
+  return { rootManifest, signature, files, pubHex, fwSha };
+}
+
+it("inspectIdeaRelease verifies signatures and rejects tampered manifests", async () => {
+  const f = await signedIdeaReleaseFixture();
+  const pkg = await inspectIdeaRelease(
+    { manifest: f.rootManifest, signature: f.signature, files: f.files },
+    { trustedPublicKeys: { "mosaico-ideas-2026-1": f.pubHex } },
+  );
+  expect(pkg.code).toBe("042731");
+  expect(pkg.releaseId).toBe("rel-2026-1");
+  expect(pkg.author).toBe("Mosaico Team");
+  expect(pkg.signatureVerified).toBe(true);
+  expect(pkg.displayFiles).toHaveLength(4);
+
+  const tampered = f.rootManifest.slice();
+  tampered[new TextDecoder().decode(tampered).indexOf("042731")] = "9".charCodeAt(0);
+  await expect(inspectIdeaRelease(
+    { manifest: tampered, signature: f.signature, files: f.files },
+    { trustedPublicKeys: { "mosaico-ideas-2026-1": f.pubHex } },
+  )).rejects.toThrow("SHA-256 mismatch");
+
+  const wrongKey = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const wrongPub = hex(new Uint8Array(await crypto.subtle.exportKey("raw", wrongKey.publicKey)));
+  await expect(inspectIdeaRelease(
+    { manifest: f.rootManifest, signature: f.signature, files: f.files },
+    { trustedPublicKeys: { "mosaico-ideas-2026-1": wrongPub } },
+  )).rejects.toThrow("Invalid IDEA release signature");
+});
+
+it.each([false, true])("importIdeaRelease stages .idea sidecar and imports 6-digit IDEA ID (installNor=%s)", async installNor => {
+  const { client, control, data } = await setup();
+  const f = await signedIdeaReleaseFixture();
+  const pkg = await inspectIdeaRelease(
+    { manifest: f.rootManifest, signature: f.signature, files: f.files },
+    { trustedPublicKeys: { "mosaico-ideas-2026-1": f.pubHex } },
+  );
+  let started = 0, polls = 0;
+  control.onRequest = (frame, d) => {
+    if (frame.channel !== 0 || frame.type !== C.REQUEST) return false;
+    const r = new Reader(frame.payload), service = r.u16(), method = r.u16(); r.u32(); const n = r.u16(); r.u16();
+    const input = r.take(n);
+    if (service !== 0x1202) return false;
+    let output: Uint8Array;
+    if (method === 11) {
+      started++;
+      const req = JSON.parse(new TextDecoder().decode(input)) as Record<string, unknown>;
+      expect(req).toEqual({
+        manifest_sha256: f.fwSha,
+        install_nor: installNor,
+        signed_release: true,
+        code: "042731",
+      });
+      output = new Writer().u32(20).finish();
+    } else if (method === 12) {
+      if (started) polls++;
+      const busy = polls === 1 || polls === 2;
+      const phase = polls === 1 ? 1 : polls === 2 ? 2 : 5;
+      const received = polls === 1 ? 50 : polls === 2 ? 80 : 100;
+      output = utf8.encode(JSON.stringify({
+        revision: !busy && started > 0 ? 21 : 20, busy, terminal: started > 0 && !busy, failed: false, cancelled: false,
+        command: 18, terminal_command: 18, error: 0, error_name: "ESP_OK",
+        phase, received, total: 100, files_verified: polls === 2 ? 3 : 0, file_count: 6,
+        preview_ready: false, preview_id: 0, preview_state: 0, preview_code: "",
+        flash_size: 16 * 1024 * 1024, import_release: true, release_key_ids: ["mosaico-ideas-2026-1"],
+      }));
+    } else return false;
+    d.reply(frame, C.RESPONSE, new Writer().u16(service).u16(method).u32(0).u16(output.length).u16(0).bytes(output).finish());
+    return true;
+  };
+  const stages: string[] = [];
+  const progress: { stage: string; bytes: number; total: number }[] = [];
+  const res = await new MosaicoClient(client).importIdeaRelease(pkg, {
+    installNor, pollIntervalMs: 1, onStage: s => stages.push(s), onProgress: p => progress.push(p),
+  });
+  expect(res.code).toBe("042731");
+  expect(res.releaseId).toBe("rel-2026-1");
+  expect(res.installedNor).toBe(installNor);
+  expect(stages).toEqual(["staging", "saving-idea", "checking-nand", "verified"]);
+  expect(progress.some(p => p.stage === "saving-idea" && p.bytes === 50)).toBe(true);
+  expect(progress.some(p => p.stage === "checking-nand" && p.bytes === 80)).toBe(true);
+  expect(data.files.has(`nand/system-update/${f.fwSha}/.idea/manifest.json`)).toBe(true);
+  expect(data.files.has(`nand/system-update/${f.fwSha}/.idea/manifest.sig`)).toBe(true);
+  expect(data.files.has(`nand/system-update/${f.fwSha}/.idea/device/zh-CN/display.json`)).toBe(true);
+  expect(data.files.has(`nand/system-update/${f.fwSha}/.idea/device/en/font.mif`)).toBe(true);
+});
+
+it("importIdeaRelease detects a reconnect during staging and refuses to submit RPC 11", async () => {
+  const { client, control } = await setup();
+  const f = await signedIdeaReleaseFixture();
+  const pkg = await inspectIdeaRelease({ manifest: f.rootManifest, signature: f.signature, files: f.files });
+  let rpc11Calls = 0;
+  control.onRequest = (frame, d) => {
+    if (frame.channel !== 0 || frame.type !== C.REQUEST) return false;
+    const r = new Reader(frame.payload), service = r.u16(), method = r.u16();
+    if (service !== 0x1202) return false;
+    if (method === 11) { rpc11Calls++; return false; }
+    if (method !== 12) return false;
+    const out = utf8.encode(JSON.stringify({
+      revision: 1, busy: false, terminal: false, failed: false, cancelled: false,
+      command: 0, terminal_command: 0, error: 0, error_name: "ESP_OK",
+      phase: 0, received: 0, total: 0, files_verified: 0, file_count: 0,
+      preview_ready: false, preview_id: 0, preview_state: 0, preview_code: "",
+      flash_size: 16 * 1024 * 1024, import_release: true, release_key_ids: ["mosaico-ideas-2026-1"],
+    }));
+    d.reply(frame, C.RESPONSE, new Writer().u16(service).u16(method).u32(0).u16(out.length).u16(0).bytes(out).finish());
+    return true;
+  };
+  const mosaico = new MosaicoClient(client);
+  mosaico.stageIdeaRelease = async () => {
+    await client.device.close();
+    const replacementControl = new MockDevice("control");
+    replacementControl.bootId = 999n;
+    await client.attachTransport(replacementControl, "control");
+    return { manifestPath: `/nand/system-update/${f.fwSha}/manifest.json`, releaseManifestPath: `/nand/system-update/${f.fwSha}/.idea/manifest.json` };
+  };
+  await expect(mosaico.importIdeaRelease(pkg)).rejects.toThrow("Device session changed while staging IDEA");
+  expect(rpc11Calls).toBe(0);
+});
+
+it("importIdeaRelease rejects unsupported firmware, flash mismatch, and untrusted key before upload", async () => {
+  const { client, control, data } = await setup();
+  const f = await signedIdeaReleaseFixture();
+  const pkg = await inspectIdeaRelease({ manifest: f.rootManifest, signature: f.signature, files: f.files });
+
+  const replyStatus = (extra: Record<string, unknown>) => {
+    control.onRequest = (frame, d) => {
+      if (frame.channel !== 0 || frame.type !== C.REQUEST) return false;
+      const r = new Reader(frame.payload), service = r.u16(), method = r.u16();
+      if (service !== 0x1202 || method !== 12) return false;
+      const out = utf8.encode(JSON.stringify({
+        revision: 1, busy: false, terminal: false, failed: false, cancelled: false,
+        command: 0, terminal_command: 0, error: 0, error_name: "ESP_OK",
+        phase: 0, received: 0, total: 0, files_verified: 0, file_count: 0,
+        preview_ready: false, preview_id: 0, preview_state: 0, preview_code: "",
+        ...extra,
+      }));
+      d.reply(frame, C.RESPONSE, new Writer().u16(service).u16(method).u32(0).u16(out.length).u16(0).bytes(out).finish());
+      return true;
+    };
+  };
+
+  replyStatus({ import_release: false });
+  await expect(new MosaicoClient(client).importIdeaRelease(pkg)).rejects.toThrow("does not support signed IDEA release");
+
+  replyStatus({ import_release: true, flash_size: 8 * 1024 * 1024, release_key_ids: ["mosaico-ideas-2026-1"] });
+  await expect(new MosaicoClient(client).importIdeaRelease(pkg)).rejects.toThrow("flash size");
+
+  replyStatus({ import_release: true, flash_size: 16 * 1024 * 1024, release_key_ids: ["other-key"] });
+  await expect(new MosaicoClient(client).importIdeaRelease(pkg)).rejects.toThrow("signing key");
+
+  expect(data.frames.filter(fr => fr.channel === 8)).toHaveLength(0);
+});
+
+it("IDEA import retries transient 0x107 status timeout and distinguishes unconfirmed errors from terminal failure", async () => {
+  const fixture = ideaBundleFixture();
+  const bundle = await inspectIrisFw(fixture.archive);
+
+  {
+    const { client, control } = await setup();
+    let started = 0, polls = 0;
+    control.onRequest = (f, d) => {
+      if (f.channel !== 0 || f.type !== C.REQUEST) return false;
+      const r = new Reader(f.payload), service = r.u16(), method = r.u16();
+      if (service !== 0x1202) return false;
+      if (method === 11) {
+        started++;
+        const out = new Writer().u32(30).finish();
+        d.reply(f, C.RESPONSE, new Writer().u16(service).u16(method).u32(0).u16(out.length).u16(0).bytes(out).finish());
+        return true;
+      }
+      if (method !== 12) return false;
+      if (started) {
+        polls++;
+        if (polls <= 2) {
+          d.reply(f, C.RESPONSE, new Writer().u16(service).u16(method).u32(0x107).u16(0).u16(0).finish());
+          return true;
+        }
+      }
+      const busy = polls === 3;
+      const out = utf8.encode(JSON.stringify({
+        revision: !busy && started > 0 ? 31 : 30, busy, terminal: started > 0 && !busy, failed: false, cancelled: false,
+        command: 18, terminal_command: 18, error: 0, error_name: "ESP_OK",
+        phase: busy ? 1 : 5, received: 50, total: 100, files_verified: 0, file_count: 2,
+        preview_ready: false, preview_id: 0, preview_state: 0, preview_code: "",
+      }));
+      d.reply(f, C.RESPONSE, new Writer().u16(service).u16(method).u32(0).u16(out.length).u16(0).bytes(out).finish());
+      return true;
+    };
+    const res = await new MosaicoClient(client).saveToIdeas(bundle, { pollIntervalMs: 1 });
+    expect(res.imported).toBe(true);
+    expect(polls).toBe(4);
+  }
+
+  {
+    const { client, control } = await setup();
+    let started = false;
+    control.onRequest = (f, d) => {
+      if (f.channel !== 0 || f.type !== C.REQUEST) return false;
+      const r = new Reader(f.payload), service = r.u16(), method = r.u16();
+      if (service !== 0x1202) return false;
+      if (method === 11) {
+        started = true;
+        const out = new Writer().u32(40).finish();
+        d.reply(f, C.RESPONSE, new Writer().u16(service).u16(method).u32(0).u16(out.length).u16(0).bytes(out).finish());
+        return true;
+      }
+      if (method !== 12) return false;
+      if (started) {
+        d.reply(f, C.RESPONSE, new Writer().u16(service).u16(method).u32(0x107).u16(0).u16(0).finish());
+        return true;
+      }
+      const out = utf8.encode(JSON.stringify({
+        revision: 40, busy: false, terminal: false, failed: false, cancelled: false,
+        command: 0, terminal_command: 0, error: 0, error_name: "ESP_OK",
+        phase: 0, received: 0, total: 0, files_verified: 0, file_count: 0,
+        preview_ready: false, preview_id: 0, preview_state: 0, preview_code: "",
+      }));
+      d.reply(f, C.RESPONSE, new Writer().u16(service).u16(method).u32(0).u16(out.length).u16(0).bytes(out).finish());
+      return true;
+    };
+    await expect(new MosaicoClient(client).saveToIdeas(bundle, { pollIntervalMs: 1, timeoutMs: 25 }))
+      .rejects.toMatchObject({ code: "OUTCOME_UNKNOWN" });
+  }
+
+  {
+    const { client, control } = await setup();
+    let started = false;
+    control.onRequest = (f, d) => {
+      if (f.channel !== 0 || f.type !== C.REQUEST) return false;
+      const r = new Reader(f.payload), service = r.u16(), method = r.u16();
+      if (service !== 0x1202) return false;
+      if (method === 11) {
+        started = true;
+        const out = new Writer().u32(50).finish();
+        d.reply(f, C.RESPONSE, new Writer().u16(service).u16(method).u32(0).u16(out.length).u16(0).bytes(out).finish());
+        return true;
+      }
+      if (method !== 12) return false;
+      const out = utf8.encode(JSON.stringify({
+        revision: started ? 51 : 50, busy: false, terminal: started, failed: started, cancelled: false,
+        command: 18, terminal_command: 18, error: started ? 0x7a07 : 0, error_name: started ? "ESP_FAIL" : "ESP_OK",
+        phase: 0, received: 0, total: 0, files_verified: 0, file_count: 0,
+        preview_ready: false, preview_id: 0, preview_state: 0, preview_code: "",
+      }));
+      d.reply(f, C.RESPONSE, new Writer().u16(service).u16(method).u32(0).u16(out.length).u16(0).bytes(out).finish());
+      return true;
+    };
+    await expect(new MosaicoClient(client).saveToIdeas(bundle, { pollIntervalMs: 1 }))
+      .rejects.toMatchObject({ code: "DEVICE", deviceCode: 0x7a07 });
+  }
+});
+
+it("IDEA import treats start RPC 0x107 timeout as OutcomeUnknownError without retrying", async () => {
+  const fixture = ideaBundleFixture();
+  const bundle = await inspectIrisFw(fixture.archive);
+
+  {
+    const { client, control } = await setup();
+    let rpc11Calls = 0;
+    control.onRequest = (f, d) => {
+      if (f.channel !== 0 || f.type !== C.REQUEST) return false;
+      const r = new Reader(f.payload), service = r.u16(), method = r.u16();
+      if (service !== 0x1202) return false;
+      if (method === 11) {
+        rpc11Calls++;
+        d.reply(f, C.RESPONSE, new Writer().u16(service).u16(method).u32(0x107).u16(0).u16(0).finish());
+        return true;
+      }
+      if (method !== 12) return false;
+      const out = utf8.encode(JSON.stringify({
+        revision: 1, busy: false, terminal: false, failed: false, cancelled: false,
+        command: 0, terminal_command: 0, error: 0, error_name: "ESP_OK",
+        phase: 0, received: 0, total: 0, files_verified: 0, file_count: 0,
+        preview_ready: false, preview_id: 0, preview_state: 0, preview_code: "",
+      }));
+      d.reply(f, C.RESPONSE, new Writer().u16(service).u16(method).u32(0).u16(out.length).u16(0).bytes(out).finish());
+      return true;
+    };
+    await expect(new MosaicoClient(client).saveToIdeas(bundle, { installNor: true }))
+      .rejects.toMatchObject({ code: "OUTCOME_UNKNOWN" });
+    expect(rpc11Calls).toBe(1);
+  }
+
+  {
+    const { client, control } = await setup();
+    let rpc11Calls = 0;
+    control.onRequest = (f, d) => {
+      if (f.channel !== 0 || f.type !== C.REQUEST) return false;
+      const r = new Reader(f.payload), service = r.u16(), method = r.u16();
+      if (service !== 0x1202) return false;
+      if (method === 11) {
+        rpc11Calls++;
+        d.reply(f, C.RESPONSE, new Writer().u16(service).u16(method).u32(0x103).u16(0).u16(0).finish());
+        return true;
+      }
+      if (method !== 12) return false;
+      const out = utf8.encode(JSON.stringify({
+        revision: 1, busy: false, terminal: false, failed: false, cancelled: false,
+        command: 0, terminal_command: 0, error: 0, error_name: "ESP_OK",
+        phase: 0, received: 0, total: 0, files_verified: 0, file_count: 0,
+        preview_ready: false, preview_id: 0, preview_state: 0, preview_code: "",
+      }));
+      d.reply(f, C.RESPONSE, new Writer().u16(service).u16(method).u32(0).u16(out.length).u16(0).bytes(out).finish());
+      return true;
+    };
+    await expect(new MosaicoClient(client).saveToIdeas(bundle, { installNor: true }))
+      .rejects.toMatchObject({ code: "DEVICE", deviceCode: 0x103 });
+    expect(rpc11Calls).toBe(1);
+  }
 });

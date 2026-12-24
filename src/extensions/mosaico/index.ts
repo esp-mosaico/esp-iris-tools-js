@@ -1,16 +1,18 @@
 import { delay, Mutex } from "../../async";
 import { bundleData, type IrisFwBundle } from "../../bundle/model";
 import type { IrisClient } from "../../client";
-import { check, DeviceError, OutcomeUnknownError, ProtocolError, throwIfAborted } from "../../errors";
+import { check, DeviceError, IrisError, OutcomeUnknownError, ProtocolError, throwIfAborted } from "../../errors";
 import { hex, Reader, utf8, Writer } from "../../protocol/bytes";
 import { FileServiceError } from "../../services/files";
 import { FileStatus } from "../../protocol/constants";
-import type { RequestOptions } from "../../session/session";
+import type { IrisSession, RequestOptions } from "../../session/session";
 import { UpdateWorkflow, validateCompatibility, type Compatibility, type InstallOptions, type Reconnect } from "../../workflows/update";
-import { NandInstallWorkflow, nandManifestPath, verifyStagedBundle, type NandInstallOptions, type NandProgress } from "./nand";
+import { NandInstallWorkflow, nandManifestPath, type NandInstallOptions, type NandProgress } from "./nand";
 import { validateDuration, withinDeadline } from "../../workflows/acceptance";
 import { recoveryVersionSatisfies } from "./version";
+import { ideaReleaseData, inspectIdeaRelease, type IdeaReleaseFile, type IdeaReleasePackage, type IdeaReleaseSignature, type InspectIdeaReleaseInput, type InspectIdeaReleaseOptions } from "./idea-release";
 export { NandInstallWorkflow, type NandInstallOptions, type NandProgress } from "./nand";
+export { inspectIdeaRelease, type IdeaReleaseFile, type IdeaReleasePackage, type IdeaReleaseSignature, type InspectIdeaReleaseInput, type InspectIdeaReleaseOptions } from "./idea-release";
 /** True for the unsigned package shape accepted by the device's IDEA importer. */
 export function isIdeaBundleCompatible(bundle: IrisFwBundle): boolean {
   return !bundle.signatureVerified && bundle.chipId === 32 && !!bundle.release &&
@@ -27,11 +29,17 @@ export interface IdeaImportOptions {
   name?: string; onProgress?: (progress: NandProgress) => void;
   onStage?: (stage: "staging" | "checking-nand" | "saving-idea" | "verified") => void;
 }
+export interface IdeaReleaseImportOptions {
+  signal?: AbortSignal; timeoutMs?: number; pollIntervalMs?: number; installNor?: boolean;
+  onProgress?: (progress: NandProgress) => void;
+  onStage?: (stage: "staging" | "checking-nand" | "saving-idea" | "verified") => void;
+}
 export interface IdeaStatus {
   revision: number; busy: boolean; terminal: boolean; failed: boolean; cancelled: boolean;
   command: number; terminal_command: number; error: number; error_name: string; phase: number;
   received: number; total: number; files_verified: number; file_count: number;
   preview_ready: boolean; preview_id: number; preview_state: number; preview_code: string;
+  flash_size?: number; import_release?: boolean; release_key_ids?: string[];
 }
 function parseIdeaStatus(payload: Uint8Array): IdeaStatus {
   let value: unknown;
@@ -44,6 +52,9 @@ function parseIdeaStatus(payload: Uint8Array): IdeaStatus {
     check(typeof status[key] === "number" && Number.isSafeInteger(status[key]) && (key === "error" || (status[key] as number) >= 0), `Invalid IDEA status ${key}`);
   }
   for (const key of ["error_name", "preview_code"]) check(typeof status[key] === "string", `Invalid IDEA status ${key}`);
+  if (status.flash_size !== undefined) check(typeof status.flash_size === "number" && Number.isSafeInteger(status.flash_size) && status.flash_size > 0, "Invalid IDEA status flash_size");
+  if (status.import_release !== undefined) check(typeof status.import_release === "boolean", "Invalid IDEA status import_release");
+  if (status.release_key_ids !== undefined) check(Array.isArray(status.release_key_ids) && status.release_key_ids.every(k => typeof k === "string"), "Invalid IDEA status release_key_ids");
   return status as unknown as IdeaStatus;
 }
 export const MOSAICO_COMPATIBILITY: Readonly<Compatibility> = {
@@ -102,12 +113,94 @@ export class MosaicoClient {
     const staged = await this.stageBundle(bundle, { signal: options.signal, onProgress: options.onProgress });
     return this.installFromNandAndVerify(staged.manifestPath, bundle, options);
   }
+  private createStager(total: number, options: RequestOptions & { onProgress?: (progress: NandProgress) => void }) {
+    const mkdir = async (path: string) => {
+      try { await this.client.device.files.mkdir("nand", path, options); }
+      catch (error) { if (!(error instanceof FileServiceError) || error.status !== FileStatus.EXISTS) throw error; }
+    };
+    let written = 0;
+    options.onProgress?.({ stage: "staging", bytes: 0, total });
+    const write = async (path: string, content: Uint8Array) => {
+      await this.client.device.files.write("nand", path, content, {
+        ...options, overwrite: true,
+        onProgress: p => options.onProgress?.({ stage: "staging", bytes: written + Number(p.bytes), total }),
+      });
+      written += content.length;
+    };
+    return { mkdir, write };
+  }
+  private async submitAndAwaitImport(
+    session: { writer: IrisSession; deviceId: string; bootId: bigint },
+    request: Record<string, unknown>,
+    options: { signal?: AbortSignal; timeoutMs: number; poll: number; onStage?: (stage: "checking-nand" | "saving-idea" | "verified") => void; onProgress?: (progress: NandProgress) => void },
+  ) {
+    const device = this.client.device, { writer, deviceId, bootId } = session;
+    throwIfAborted(options.signal);
+    check(writer.state === "ready" && device.info?.deviceId === deviceId && device.info.bootId === bootId && device.session(writer.role) === writer,
+      "Device session changed while staging IDEA");
+    const payload = utf8.encode(JSON.stringify(request));
+    let revision: number;
+    try {
+      const r = new Reader(await device.control.rpc(0x1202, 11, payload, { signal: options.signal, deadlineMs: 5000 }));
+      revision = r.u32(); r.end();
+    } catch (error) {
+      // ESP-Iris checks deadline_ms after the handler returns, so ESP_ERR_TIMEOUT (0x107)
+      // does not guarantee the import or NOR install failed to enqueue.
+      if (error instanceof DeviceError && error.deviceCode !== 0x107) throw error;
+      throw new OutcomeUnknownError("IDEA import may have started; check device status before retrying", error);
+    }
+    let terminalError: DeviceError | undefined;
+    try {
+      return await withinDeadline(options.timeoutMs, options.signal, async (signal, remaining) => {
+        let stage: "saving-idea" | "checking-nand" = "saving-idea";
+        options.onStage?.(stage);
+        while (true) {
+          check(writer.state === "ready" && device.info?.deviceId === deviceId && device.info.bootId === bootId,
+            "Device rebooted during IDEA import");
+          let status: IdeaStatus;
+          try {
+            status = parseIdeaStatus(await device.control.rpc(0x1202, 12, undefined, { signal, timeoutMs: Math.min(5000, remaining()) }));
+          } catch (cause) {
+            throwIfAborted(signal);
+            if ((cause instanceof DeviceError && cause.deviceCode === 0x107) || (cause instanceof IrisError && cause.code === "TIMEOUT")) {
+              // factory_ideas_diagnostics() returns ESP_ERR_TIMEOUT (0x107) on lock contention; keep observing.
+              await delay(Math.min(options.poll, remaining()), signal);
+              continue;
+            }
+            throw cause;
+          }
+          if (status.busy && status.command === 18 && status.revision === revision) {
+            if (status.phase === 1) {
+              if (stage !== "saving-idea") { stage = "saving-idea"; options.onStage?.(stage); }
+              if (status.total) options.onProgress?.({ stage: "saving-idea", bytes: status.received, total: status.total });
+            } else if (status.phase === 2) {
+              if (stage !== "checking-nand") { stage = "checking-nand"; options.onStage?.(stage); }
+              if (status.total) options.onProgress?.({ stage: "checking-nand", bytes: status.received, total: status.total });
+            }
+          } else if (status.terminal && status.terminal_command === 18 && status.revision === ((revision + 1) >>> 0)) {
+            if (status.failed || status.cancelled) {
+              terminalError = new DeviceError(status.error, "IDEA import failed");
+              throw terminalError;
+            }
+            const info = await device.control.status({ signal, timeoutMs: remaining() });
+            options.onStage?.("verified");
+            return info;
+          } else throw new Error("IDEA import status was replaced or does not match the accepted operation");
+          await delay(Math.min(options.poll, remaining()), signal);
+        }
+      });
+    } catch (cause) {
+      if (terminalError && cause === terminalError) throw terminalError;
+      throw new OutcomeUnknownError("IDEA import may have completed; check device status before retrying", cause);
+    }
+  }
   /** Save the bundle in Vibe Mode's Idea library. NOR installation is opt-in. */
   saveToIdeas(bundle: IrisFwBundle, options: IdeaImportOptions = {}) {
     return this.ideaImport.run(async () => {
       this.validate(true); bundleData(bundle);
-      const device = this.client.device, writer = device.session("any"), bootId = writer.info!.bootId;
-      validateDuration(options.timeoutMs ?? 180000);
+      const device = this.client.device, writer = device.session("any");
+      const session = { writer, deviceId: writer.info!.deviceId, bootId: writer.info!.bootId };
+      const timeoutMs = options.timeoutMs ?? 180000; validateDuration(timeoutMs);
       const poll = options.pollIntervalMs ?? 500;
       check(Number.isFinite(poll) && poll >= 1, "Invalid IDEA poll interval");
       check(isIdeaBundleCompatible(bundle), "Bundle is not compatible with the Vibe Mode IDEA library");
@@ -116,64 +209,65 @@ export class MosaicoClient {
       check(application && application.projectName, "IDEA import requires an application image");
       const name = options.name ?? application.projectName;
       check(/^[ -~]{1,32}$/.test(name), "IDEA name must contain 1-32 printable ASCII characters");
-      // Probe the new status method before uploading on older Recovery firmware.
+      // Probe the status method before uploading on older Recovery firmware.
       parseIdeaStatus(await device.control.rpc(0x1202, 12, undefined, { signal: options.signal, deadlineMs: 2000 }));
       options.onStage?.("staging");
-      const staged = await this.stageBundle(bundle, { signal: options.signal, onProgress: options.onProgress });
-      await verifyStagedBundle(this.client, staged.manifestPath, bundle, {
-        signal: options.signal, onProgress: options.onProgress,
-        onStage: stage => { if (stage === "checking-nand") options.onStage?.(stage); },
-      });
-      throwIfAborted(options.signal);
-      check(writer.state === "ready" && device.info?.bootId === bootId && device.session(writer.role) === writer,
-        "Device session changed while staging IDEA");
-      const payload = new Writer().bytes(utf8.encode(bundle.manifestSha256)).u8(options.installNor ? 1 : 0).bytes(utf8.encode(name)).finish();
-      let revision: number;
-      try {
-        const r = new Reader(await device.control.rpc(0x1202, 11, payload, { signal: options.signal, deadlineMs: 5000 }));
-        revision = r.u32(); r.end();
-      } catch (error) {
-        if (error instanceof DeviceError) throw error;
-        throw new OutcomeUnknownError("IDEA import may have started; check device status before retrying", error);
-      }
-      try {
-        return await withinDeadline(options.timeoutMs ?? 180000, options.signal, async (signal, remaining) => {
-          options.onStage?.("saving-idea");
-          while (true) {
-            check(writer.state === "ready" && device.info?.bootId === bootId, "Device rebooted during IDEA import");
-            const status = parseIdeaStatus(await device.control.rpc(0x1202, 12, undefined, { signal, timeoutMs: Math.min(5000, remaining()) }));
-            if (status.busy && status.command === 18 && status.revision === revision) {
-              if (status.phase === 1 && status.total) options.onProgress?.({ stage: "saving-idea", bytes: status.received, total: status.total });
-            } else if (status.terminal && status.terminal_command === 18 && status.revision === ((revision + 1) >>> 0)) {
-              if (status.failed || status.cancelled) throw new DeviceError(status.error, "IDEA import failed");
-              const info = await device.control.status({ signal, timeoutMs: remaining() });
-              options.onStage?.("verified");
-              return { verified: true as const, imported: true as const, installedNor: !!options.installNor, info };
-            } else throw new Error("IDEA import status was replaced or does not match the accepted operation");
-            await delay(Math.min(poll, remaining()), signal);
-          }
-        });
-      } catch (cause) {
-        if (cause instanceof DeviceError) throw cause;
-        throw new OutcomeUnknownError("IDEA import may have completed; check device status before retrying", cause);
-      }
+      await this.stageBundle(bundle, { signal: options.signal, onProgress: options.onProgress });
+      const info = await this.submitAndAwaitImport(
+        session,
+        { manifest_sha256: bundle.manifestSha256, install_nor: !!options.installNor, name },
+        { signal: options.signal, timeoutMs, poll, onStage: options.onStage, onProgress: options.onProgress },
+      );
+      return { verified: true as const, imported: true as const, installedNor: !!options.installNor, info };
+    }, options.signal);
+  }
+  /** Stage a signed mosaico-ideas/device-release/1 package to NAND without starting import. */
+  async stageIdeaRelease(pkg: IdeaReleasePackage, options: RequestOptions & { onProgress?: (progress: NandProgress) => void } = {}): Promise<{ manifestPath: string; releaseManifestPath: string }> {
+    this.validate(true);
+    const data = ideaReleaseData(pkg), base = `system-update/${pkg.firmwareManifestSha256}`;
+    let total = data.firmwareManifest.length + data.signature.length + data.rootManifest.length;
+    for (const bytes of data.files.values()) total += bytes.length;
+    const { mkdir, write } = this.createStager(total, options);
+    await mkdir("system-update"); await mkdir(base);
+    await mkdir(`${base}/.idea`); await mkdir(`${base}/.idea/device`);
+    await mkdir(`${base}/.idea/device/zh-CN`); await mkdir(`${base}/.idea/device/en`);
+    for (const c of pkg.components) await write(`${base}/${c.filename}`, data.files.get(`firmware/${c.filename}`)!);
+    await write(`${base}/manifest.json`, data.firmwareManifest);
+    for (const f of pkg.displayFiles) await write(`${base}/.idea/${f.path}`, data.files.get(f.path)!);
+    await write(`${base}/.idea/manifest.sig`, data.signature);
+    await write(`${base}/.idea/manifest.json`, data.rootManifest);
+    return { manifestPath: `/nand/${base}/manifest.json`, releaseManifestPath: `/nand/${base}/.idea/manifest.json` };
+  }
+  /** Import a signed mosaico-ideas/device-release/1 package with its 6-digit IDEA ID. */
+  importIdeaRelease(pkg: IdeaReleasePackage, options: IdeaReleaseImportOptions = {}) {
+    return this.ideaImport.run(async () => {
+      this.validate(true); ideaReleaseData(pkg);
+      const device = this.client.device, writer = device.session("any");
+      const session = { writer, deviceId: writer.info!.deviceId, bootId: writer.info!.bootId };
+      const timeoutMs = options.timeoutMs ?? 180000; validateDuration(timeoutMs);
+      const poll = options.pollIntervalMs ?? 500;
+      check(Number.isFinite(poll) && poll >= 1, "Invalid IDEA poll interval");
+      if (pkg.minimumRecoveryVersion) check(recoveryVersionSatisfies(writer.info!.appVersion, pkg.minimumRecoveryVersion), "Recovery version is too old or not comparable");
+      const probe = parseIdeaStatus(await device.control.rpc(0x1202, 12, undefined, { signal: options.signal, deadlineMs: 2000 }));
+      check(probe.import_release === true, "Device firmware does not support signed IDEA release import");
+      if (probe.flash_size !== undefined) check(probe.flash_size === pkg.flashSize, "IDEA flash size does not match device");
+      if (probe.release_key_ids !== undefined) check(probe.release_key_ids.includes(pkg.signature.keyId), "Device does not trust the IDEA release signing key");
+      options.onStage?.("staging");
+      await this.stageIdeaRelease(pkg, { signal: options.signal, onProgress: options.onProgress });
+      const info = await this.submitAndAwaitImport(
+        session,
+        { manifest_sha256: pkg.firmwareManifestSha256, install_nor: !!options.installNor, signed_release: true, code: pkg.code },
+        { signal: options.signal, timeoutMs, poll, onStage: options.onStage, onProgress: options.onProgress },
+      );
+      return { verified: true as const, imported: true as const, code: pkg.code, releaseId: pkg.releaseId, installedNor: !!options.installNor, info };
     }, options.signal);
   }
   /** Writes components first and publishes manifest last. Does not start installation. */
   async stageBundle(bundle: IrisFwBundle, options: RequestOptions & { onProgress?: (progress: NandProgress) => void } = {}): Promise<{ manifestPath: string }> {
     this.validate(true); const data = bundleData(bundle), base = `system-update/${bundle.manifestSha256}`;
     check(!bundle.signatureVerified, "Current NAND backend does not verify signed archives; use the online signed-update path with a compatible backend");
-    const mkdir = async (path: string) => {
-      try { await this.client.device.files.mkdir("nand", path, options); }
-      catch (error) { if (!(error instanceof FileServiceError) || error.status !== FileStatus.EXISTS) throw error; }
-    };
     const total = data.manifest.length + bundle.components.reduce((n, c) => n + c.size, 0);
-    let written = 0; options.onProgress?.({ stage: "staging", bytes: 0, total });
-    const write = async (path: string, content: Uint8Array) => {
-      await this.client.device.files.write("nand", path, content, { ...options, overwrite: true,
-        onProgress: p => options.onProgress?.({ stage: "staging", bytes: written + Number(p.bytes), total }) });
-      written += content.length;
-    };
+    const { mkdir, write } = this.createStager(total, options);
     await mkdir("system-update"); await mkdir(base);
     for (const c of bundle.components) {
       const segments = c.filename.split("/"); let directory = base;
