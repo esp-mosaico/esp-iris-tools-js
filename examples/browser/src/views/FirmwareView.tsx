@@ -33,6 +33,7 @@ import {
   inspectFirmwareFiles,
   installMethod,
   installStages,
+  saveIdeaToNor,
   isBusy,
   preparedFirmware,
   selectedFirmwareFile,
@@ -55,6 +56,10 @@ const METHOD_META: Record<
   nand: {
     titleKey: "firmware.methodNandTitle",
     descKey: "firmware.methodNandDesc",
+  },
+  ideas: {
+    titleKey: "firmware.methodIdeasTitle",
+    descKey: "firmware.methodIdeasDesc",
   },
   recovery: {
     titleKey: "firmware.methodRecoveryTitle",
@@ -92,7 +97,7 @@ export function FirmwareView() {
       ? t("firmware.hintConnectDevice")
       : !dataAvailable
         ? t("firmware.hintNeedData")
-        : blocker ?? (busy ? "" : t("firmware.hintReady"));
+        : blocker ?? (busy ? "" : t(selectedMethod === "ideas" ? "firmware.hintIdeas" : "firmware.hintReady"));
 
   const copyHash = (hash: string) => {
     void navigator.clipboard?.writeText(hash).then(() => {
@@ -410,7 +415,10 @@ export function FirmwareView() {
                     value={method}
                     checked={checked}
                     disabled={busy}
-                    onChange={() => (installMethod.value = method)}
+                    onChange={() => {
+                      if (installMethod.value !== method) saveIdeaToNor.value = false;
+                      installMethod.value = method;
+                    }}
                     class="mt-1 accent-[var(--accent)]"
                   />
                   <span class="flex flex-col gap-1 min-w-0">
@@ -437,6 +445,13 @@ export function FirmwareView() {
               );
             })}
           </div>
+          {selectedMethod === "ideas" && (
+            <label class="flex items-start gap-3 text-sm text-[var(--text-secondary)] cursor-pointer">
+              <input type="checkbox" class="mt-1 accent-[var(--accent)]" disabled={busy}
+                checked={saveIdeaToNor.value} onChange={event => (saveIdeaToNor.value = event.currentTarget.checked)} />
+              <span>{t("firmware.ideaInstallNor")}</span>
+            </label>
+          )}
         </fieldset>
       )}
 
@@ -451,7 +466,7 @@ export function FirmwareView() {
             onClick={() => void startFirmwareInstall()}
           >
             <Rocket class="w-4 h-4" />
-            {t("firmware.installButton")}
+            {t(selectedMethod === "ideas" ? "firmware.saveIdeaButton" : "firmware.installButton")}
           </Button>
 
           {prepared && (!online || !dataAvailable) && (
@@ -507,14 +522,16 @@ export function FirmwareView() {
               <div class="flex items-center gap-2">
                 <CheckCircle2 class="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 <h4 class="text-sm font-semibold text-emerald-900 dark:text-emerald-200">
-                  {t("firmware.resultSuccessTitle")}
+                  {t(result.method === "ideas" ? "firmware.resultIdeasTitle" : "firmware.resultSuccessTitle")}
                 </h4>
               </div>
               <p class="text-[13px] text-[var(--text-secondary)]">
-                {t("firmware.resultSuccessBody", {
-                  project: result.outcome.info.projectName,
-                  version: result.outcome.info.appVersion,
-                })}
+                {result.method === "ideas"
+                  ? t(result.installedNor ? "firmware.resultIdeasNorBody" : "firmware.resultIdeasBody")
+                  : t("firmware.resultSuccessBody", {
+                      project: result.outcome.info.projectName,
+                      version: result.outcome.info.appVersion,
+                    })}
               </p>
               <details class="pt-1">
                 <summary class="text-xs font-medium text-[var(--text-secondary)] cursor-pointer select-none">

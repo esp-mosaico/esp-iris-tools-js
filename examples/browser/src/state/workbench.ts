@@ -21,7 +21,7 @@ import {
   type FirmwareImage,
   type IrisFwBundle,
 } from "esp-iris-tools/bundle";
-import { MosaicoClient } from "esp-iris-tools/mosaico";
+import { isIdeaBundleCompatible, MosaicoClient } from "esp-iris-tools/mosaico";
 import { hex, unhex } from "esp-iris-tools/protocol";
 import {
   drawImageFrame,
@@ -38,7 +38,7 @@ export type FileEntry = FileMetadata & { name: string };
 export type PreparedFirmware =
   | { kind: "bundle"; file: File; bundle: IrisFwBundle }
   | { kind: "image"; file: File; image: FirmwareImage };
-export type InstallMethod = "online" | "nand" | "recovery" | "application";
+export type InstallMethod = "online" | "nand" | "ideas" | "recovery" | "application";
 
 export interface ToastItem {
   id: number;
@@ -91,7 +91,7 @@ export interface MediaStatusInfo {
 }
 
 export type FirmwareInstallResult =
-  | { kind: "success"; outcome: { verified: true; info: DeviceStatus } }
+  | { kind: "success"; outcome: { verified: true; info: DeviceStatus }; method: InstallMethod; installedNor?: boolean }
   | { kind: "error"; error: unknown };
 
 export interface RpcHistoryItem {
@@ -171,6 +171,7 @@ export const selectedPublicKeyFile = signal<File | null>(null);
 export const preparedFirmware = signal<PreparedFirmware | null>(null);
 export const firmwareInspectError = signal<unknown>(null);
 export const installMethod = signal<InstallMethod>("online");
+export const saveIdeaToNor = signal(false);
 export const installStages = signal<string[]>([]);
 export const firmwareResult = signal<FirmwareInstallResult | null>(null);
 
@@ -970,7 +971,7 @@ export async function deleteDeviceEntry(entry: FileEntry) {
 
 export function availableInstallMethods(prepared: PreparedFirmware | null): InstallMethod[] {
   if (!prepared) return [];
-  return prepared.kind === "bundle" ? ["online", "nand"] : ["recovery", "application"];
+  return prepared.kind === "bundle" ? ["online", "nand", "ideas"] : ["recovery", "application"];
 }
 
 export function getInstallMethodBlocker(
@@ -981,8 +982,10 @@ export function getInstallMethodBlocker(
   if (!prepared) return undefined;
   const d = client.device;
   const isMosaico = d.info?.productContract === "esp-mosaico/v2";
-  if (method === "nand" && prepared.kind === "bundle") {
+  if ((method === "nand" || method === "ideas") && prepared.kind === "bundle") {
     if (prepared.bundle.signatureVerified) return translate("firmware.blockerNandSigned");
+    if (method === "ideas" && !isIdeaBundleCompatible(prepared.bundle))
+      return translate("firmware.blockerIdeaBundle");
     if (d.info && !isMosaico) return translate("firmware.blockerNandMosaico");
     if (d.connected && d.info?.firmwareRole !== 2) return translate("firmware.blockerNandRole");
     if (!d.canUseData(Capability.FILE)) {
@@ -1011,6 +1014,7 @@ export async function inspectFirmwareFiles(
   selectedFirmwareFile.value = fwFile;
   selectedPublicKeyFile.value = keyFile;
   preparedFirmware.value = null;
+  saveIdeaToNor.value = false;
   firmwareInspectError.value = null;
   firmwareResult.value = null;
   installStages.value = [];
@@ -1061,21 +1065,22 @@ export async function startFirmwareInstall() {
   const info = client.device.info;
   if (!target || !info) return;
   const method = installMethod.value;
+  const installNor = saveIdeaToNor.value;
 
   const methodTitleKey: Record<InstallMethod, string> = {
     online: "firmware.methodOnlineTitle",
     nand: "firmware.methodNandTitle",
+    ideas: "firmware.methodIdeasTitle",
     recovery: "firmware.methodRecoveryTitle",
     application: "firmware.methodAppTitle",
   };
 
   const confirmed = await confirmDialog({
     title: t("firmware.confirmTitle", { target: info.projectName || info.deviceId }),
-    message: t("firmware.confirmBody", {
-      file: target.file.name,
-      method: t(methodTitleKey[method]),
-    }),
-    confirmLabel: t("firmware.installButton"),
+    message: method === "ideas"
+      ? t(installNor ? "firmware.confirmIdeaNorBody" : "firmware.confirmIdeaBody", { file: target.file.name })
+      : t("firmware.confirmBody", { file: target.file.name, method: t(methodTitleKey[method]) }),
+    confirmLabel: t(method === "ideas" ? "firmware.saveIdeaButton" : "firmware.installButton"),
   });
   if (!confirmed) return;
 
@@ -1110,11 +1115,16 @@ export async function startFirmwareInstall() {
             onStage,
             onProgress,
           });
+        } else if (method === "ideas") {
+          outcome = await new MosaicoClient(client).saveToIdeas(target.bundle, {
+            signal, installNor, onStage, onProgress,
+          });
         } else if (method === "nand") {
           onStage("staging");
           outcome = await new MosaicoClient(client).installViaNand(target.bundle, {
             signal,
             onStage,
+            onProgress,
           });
         } else {
           outcome = await (
@@ -1123,8 +1133,8 @@ export async function startFirmwareInstall() {
         }
         recordStage("verified");
         deviceStatus.value = outcome.info;
-        firmwareResult.value = { kind: "success", outcome };
-        return translate => translate("firmware.resultSuccessNotice");
+        firmwareResult.value = { kind: "success", outcome, method, installedNor: method === "ideas" && installNor };
+        return translate => translate(method === "ideas" ? "firmware.resultIdeasNotice" : "firmware.resultSuccessNotice");
       } catch (error) {
         firmwareResult.value = { kind: "error", error };
         throw error;

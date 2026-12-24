@@ -177,6 +177,10 @@ const accepted = await mosaico.installFromNand(manifestPath);
 
 `ideaStatus()` 和 `openIdeaDownload()` 使用较新 Vibe Mode 的本地 IDEA RPC，旧固件可能返回设备错误；前者返回设备提供的诊断字段，字节计数超过 JS 安全整数时拒绝解析。Mosaico 安装的最低 Recovery 版本检查与设备一致：接受 `X.Y` 或 `X.Y.Z`，按数字段比较并忽略后缀。通用 `UpdateWorkflow` 默认使用 SemVer，也可通过 `recoveryVersionSatisfies` 指定产品规则。
 
+`saveToIdeas(unsignedBundle, { installNor: false, onProgress })` 把包保存到 Vibe Mode 的 Ideas 仓库，默认不写 NOR。`installNor: true` 在保存成功后安装到 NOR，但不会启动应用；NOR 安装失败时已保存的 Idea 保留。需要支持 Recovery RPC 0x1202/11–12 的 Vibe Mode；旧版本会返回设备错误。超时或断连时结果可能未知，请先查询设备状态，不要盲目重复提交。
+
+`stageBundle`、`installViaNand` 和 `saveToIdeas` 的 `onProgress` 按 `staging`（上传）、`checking-nand`（读回校验）以及 `saving-idea`（设备复制）报告各阶段累计字节和总数；阶段结束不代表整个任务已经提交。
+
 `stageBundle()` 将组件先写入 `system-update/<manifest hash>/`，最后发布 manifest，不自动开始安装。当前 NAND 路径只接受无签名包，避免把主机验签误当成设备 NAND 安装后端的验签。在线安装和 NAND 暂存/安装是独立操作。
 
 `installFromNandAndVerify()` 在启动前读取 NAND 中的实际 manifest 和组件，确认与已检查包一致，然后仅发送一次启动 RPC。它观察新增的成功 inventory 记录，并核对重启后的同一设备、新 boot、HEALTHY、固件身份、ELF SHA、布局及 bootloader 哈希。已有旧成功记录不会被当作新安装的证据；失败记录会抛出 `DeviceError`；无法确定结果时抛出 `OutcomeUnknownError`。

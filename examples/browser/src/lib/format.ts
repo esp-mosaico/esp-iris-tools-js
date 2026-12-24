@@ -76,6 +76,7 @@ const KNOWN_STAGES = new Set([
   "entering-recovery",
   "staging",
   "checking-nand",
+  "saving-idea",
   "starting",
   "waiting-commit",
   "transferring",

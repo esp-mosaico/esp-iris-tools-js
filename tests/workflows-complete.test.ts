@@ -1,10 +1,11 @@
+import { sha256 } from "@noble/hashes/sha2.js";
 import { afterEach, expect, it } from "vitest";
 import { IrisClient } from "../src/client";
 import { OtaWorkflow } from "../src/workflows/ota";
 import { MosaicoClient } from "../src/extensions/mosaico";
 import { inspectIrisFw } from "../src/bundle";
 import { ControlType as C, OtaType as O, SystemUpdateType as U } from "../src/protocol/constants";
-import { Reader, unhex, Writer } from "../src/protocol/bytes";
+import { hex, Reader, unhex, Writer } from "../src/protocol/bytes";
 import { MockDevice } from "./helpers/device";
 import { bundleFixture } from "./helpers/bundle";
 const clients: IrisClient[] = [];
@@ -116,4 +117,76 @@ it("invalid acceptance budgets cannot start a destructive workflow", async () =>
   const s = await nandSetup();
   await expect(s.mosaico.installFromNandAndVerify(s.manifestPath, s.bundle, { timeoutMs: NaN })).rejects.toThrow("timeout");
   expect(s.starts()).toBe(0);
+});
+it("NAND reports aggregate upload and verified readback progress", async () => {
+  const s = await nandSetup();
+  const progress: { stage: string; bytes: number; total: number }[] = [];
+  await s.mosaico.stageBundle(s.bundle, { onProgress: p => progress.push(p) });
+  await s.mosaico.installFromNandAndVerify(s.manifestPath, s.bundle, {
+    timeoutMs: 500, pollIntervalMs: 1, onProgress: p => progress.push(p),
+    reconnect: ({ previousBootId }) => boot(s.client, previousBootId),
+  });
+  for (const stage of ["staging", "checking-nand"]) {
+    const samples = progress.filter(p => p.stage === stage);
+    expect(samples.length).toBeGreaterThan(1);
+    expect(samples[0]!.bytes).toBe(0);
+    expect(samples.at(-1)!.bytes).toBe(samples.at(-1)!.total);
+    expect(samples.every((p, i) => !i || p.bytes >= samples[i - 1]!.bytes)).toBe(true);
+  }
+});
+function ideaBundleFixture() {
+  return bundleFixture((manifest, members) => {
+    const table = new Uint8Array(4096).fill(0x5a), digest = hex(sha256(table));
+    members["partition.bin"] = table;
+    manifest.release = "1.2.3"; manifest.target_layout_sha256 = digest;
+    manifest.components[0].target_offset = 0x210000;
+    manifest.components.unshift({ id: 2, kind: "partition_table", target_offset: 0x8000, size: 4096, sha256: digest, file: "partition.bin" });
+  });
+}
+it.each([false, true])("IDEA import waits for the matching result; NOR opt-in is %s", async installNor => {
+  let client: IrisClient, control: MockDevice;
+  if (installNor) ({ client, control } = await setup());
+  else {
+    client = new IrisClient(); clients.push(client); control = new MockDevice("data");
+    await client.attachTransport(control, "data");
+  }
+  const fixture = ideaBundleFixture();
+  const bundle = await inspectIrisFw(fixture.archive);
+  const events: { stage: string; bytes: number; total: number }[] = [];
+  let started = 0, polls = 0;
+  control.onRequest = (f, d) => {
+    if (f.channel !== 0 || f.type !== C.REQUEST) return false;
+    const r = new Reader(f.payload), service = r.u16(), method = r.u16(); r.u32(); const n = r.u16(); r.u16();
+    const input = r.take(n); let output: Uint8Array;
+    if (service !== 0x1202) return false;
+    if (method === 11) {
+      started++; expect(input[64]).toBe(installNor ? 1 : 0);
+      expect(new TextDecoder().decode(input.slice(0, 64))).toBe(bundle.manifestSha256);
+      output = new Writer().u32(10).finish();
+    } else if (method === 12) {
+      if (started) polls++;
+      output = new TextEncoder().encode(JSON.stringify({ revision: polls <= 1 ? 10 : 11, busy: polls === 1,
+        terminal: polls > 1, failed: false, cancelled: false, command: 18, terminal_command: 18,
+        error: 0, error_name: "ESP_OK", phase: polls === 1 ? 1 : 5, received: 50, total: 100,
+        files_verified: 0, file_count: 2, preview_ready: false, preview_id: 0, preview_state: 0, preview_code: "" }));
+    } else return false;
+    d.reply(f, C.RESPONSE, new Writer().u16(service).u16(method).u32(0).u16(output.length).u16(0).bytes(output).finish());
+    return true;
+  };
+  const result = await new MosaicoClient(client).saveToIdeas(bundle, { installNor, pollIntervalMs: 1, onProgress: p => events.push(p) });
+  expect(result.imported).toBe(true); expect(result.installedNor).toBe(installNor);
+  expect(started).toBe(1); expect(events.some(p => p.stage === "saving-idea" && p.bytes === 50)).toBe(true);
+});
+
+it("IDEA import probes old firmware before uploading files", async () => {
+  const { client, control, data } = await setup(), bundle = await inspectIrisFw(ideaBundleFixture().archive);
+  control.onRequest = (f, d) => {
+    if (f.channel !== 0 || f.type !== C.REQUEST) return false;
+    const r = new Reader(f.payload), service = r.u16(), method = r.u16();
+    if (service !== 0x1202 || method !== 12) return false;
+    d.reply(f, C.RESPONSE, new Writer().u16(service).u16(method).u32(0x106).u16(0).u16(0).finish());
+    return true;
+  };
+  await expect(new MosaicoClient(client).saveToIdeas(bundle)).rejects.toMatchObject({ code: "DEVICE" });
+  expect(data.frames.some(f => f.channel === 5)).toBe(false);
 });
