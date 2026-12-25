@@ -16,7 +16,7 @@ const SIGNATURE_DOMAIN_PREFIX = utf8.encode("mosaico-ideas/device-release/1\0");
 
 export interface IdeaReleaseSignature {
   readonly schema: "mosaico-ideas/release-signature/1";
-  readonly algorithm: "ecdsa-p256-sha256";
+  readonly algorithm: "ecdsa-p384-sha384";
   readonly keyId: string;
   readonly manifestSha256: string;
   readonly signature: string;
@@ -144,19 +144,19 @@ function lookupKey(
 async function importPublicKey(key: CryptoKey | string): Promise<CryptoKey> {
   if (typeof key !== "string") {
     check(
-      key.type === "public" && key.algorithm.name === "ECDSA" && (key.algorithm as EcKeyAlgorithm).namedCurve === "P-256",
-      "Expected P-256 verification key",
+      key.type === "public" && key.algorithm.name === "ECDSA" && (key.algorithm as EcKeyAlgorithm).namedCurve === "P-384",
+      "Expected P-384 verification key",
     );
     return key;
   }
-  if (/^04[0-9a-f]{128}$/.test(key)) {
+  if (/^04[0-9a-f]{192}$/.test(key)) {
     const raw = unhex(key);
-    return crypto.subtle.importKey("raw", raw.slice().buffer, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+    return crypto.subtle.importKey("raw", raw.slice().buffer, { name: "ECDSA", namedCurve: "P-384" }, false, ["verify"]);
   }
-  check(/^-----BEGIN PUBLIC KEY-----[\s\S]*-----END PUBLIC KEY-----\s*$/.test(key), "Expected SPKI PEM or raw P-256 hex public key");
+  check(/^-----BEGIN PUBLIC KEY-----[\s\S]*-----END PUBLIC KEY-----\s*$/.test(key), "Expected SPKI PEM or raw P-384 hex public key");
   const base64 = key.replace(/-----[A-Z ]+-----|\s/g, "");
   const der = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
-  return crypto.subtle.importKey("spki", der.buffer, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+  return crypto.subtle.importKey("spki", der.buffer, { name: "ECDSA", namedCurve: "P-384" }, false, ["verify"]);
 }
 
 export async function inspectIdeaRelease(
@@ -174,15 +174,15 @@ export async function inspectIdeaRelease(
   const sigObj = asObject(strictJson(decoder.decode(sigBytes)), "Invalid IDEA signature JSON");
   checkFields(sigObj, ["schema", "algorithm", "key_id", "manifest_sha256", "signature"]);
   check(sigObj.schema === "mosaico-ideas/release-signature/1", "Unsupported IDEA signature schema");
-  check(sigObj.algorithm === "ecdsa-p256-sha256", "Unsupported IDEA signature algorithm");
+  check(sigObj.algorithm === "ecdsa-p384-sha384", "Unsupported IDEA signature algorithm");
   check(typeof sigObj.key_id === "string" && /^[A-Za-z0-9._-]{1,32}$/.test(sigObj.key_id), "Invalid IDEA signing key ID");
   const sigManifestSha = checkSha256(sigObj.manifest_sha256);
   check(sigManifestSha === rootManifestSha256, "IDEA signature manifest SHA-256 mismatch");
-  check(typeof sigObj.signature === "string" && /^[0-9a-f]{128}$/.test(sigObj.signature), "Invalid raw P-256 signature");
+  check(typeof sigObj.signature === "string" && /^[0-9a-f]{192}$/.test(sigObj.signature), "Invalid raw P-384 signature");
 
   const signature: IdeaReleaseSignature = Object.freeze({
     schema: "mosaico-ideas/release-signature/1",
-    algorithm: "ecdsa-p256-sha256",
+    algorithm: "ecdsa-p384-sha384",
     keyId: sigObj.key_id,
     manifestSha256: sigManifestSha,
     signature: sigObj.signature,
@@ -195,7 +195,7 @@ export async function inspectIdeaRelease(
     const publicKey = await importPublicKey(trusted);
     const message = concat(SIGNATURE_DOMAIN_PREFIX, rootBytes);
     const ok = await crypto.subtle.verify(
-      { name: "ECDSA", hash: "SHA-256" },
+      { name: "ECDSA", hash: "SHA-384" },
       publicKey,
       unhex(signature.signature).slice().buffer,
       message.slice().buffer,

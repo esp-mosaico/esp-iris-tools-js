@@ -200,7 +200,7 @@ async function signedIdeaReleaseFixture() {
   const fw = ideaBundleFixture();
   const fwManifest = fw.members["manifest.json"]!;
   const fwSha = hex(sha256(fwManifest));
-  const keyPair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const keyPair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-384" }, true, ["sign", "verify"]);
   const rawPub = new Uint8Array(await crypto.subtle.exportKey("raw", keyPair.publicKey));
   const pubHex = hex(rawPub);
 
@@ -228,15 +228,15 @@ async function signedIdeaReleaseFixture() {
     device: { profile: "esp-mosaico/v2", default_locale: "zh-CN", presentations: [makeLocale("zh-CN"), makeLocale("en")] },
   }));
   const message = concat(utf8.encode("mosaico-ideas/device-release/1\0"), rootManifest);
-  const rawSig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, keyPair.privateKey, message.slice().buffer));
+  const rawSig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-384" }, keyPair.privateKey, message.slice().buffer));
   const signature = utf8.encode(JSON.stringify({
     schema: "mosaico-ideas/release-signature/1",
-    algorithm: "ecdsa-p256-sha256",
+    algorithm: "ecdsa-p384-sha384",
     key_id: "mosaico-ideas-2026-1",
     manifest_sha256: hex(sha256(rootManifest)),
     signature: hex(rawSig),
   }));
-  return { rootManifest, signature, files, pubHex, fwSha };
+  return { rootManifest, signature, files, pubHex, fwSha, publicKey: keyPair.publicKey };
 }
 
 it("inspectIdeaRelease verifies signatures and rejects tampered manifests", async () => {
@@ -258,12 +258,29 @@ it("inspectIdeaRelease verifies signatures and rejects tampered manifests", asyn
     { trustedPublicKeys: { "mosaico-ideas-2026-1": f.pubHex } },
   )).rejects.toThrow("SHA-256 mismatch");
 
-  const wrongKey = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const wrongKey = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-384" }, true, ["sign", "verify"]);
   const wrongPub = hex(new Uint8Array(await crypto.subtle.exportKey("raw", wrongKey.publicKey)));
   await expect(inspectIdeaRelease(
     { manifest: f.rootManifest, signature: f.signature, files: f.files },
     { trustedPublicKeys: { "mosaico-ideas-2026-1": wrongPub } },
   )).rejects.toThrow("Invalid IDEA release signature");
+});
+
+it("inspectIdeaRelease accepts P-384 CryptoKey and SPKI PEM and rejects old or malformed signatures", async () => {
+  const f = await signedIdeaReleaseFixture();
+  const input = { manifest: f.rootManifest, signature: f.signature, files: f.files };
+  const keys = (key: CryptoKey | string) => ({ trustedPublicKeys: { "mosaico-ideas-2026-1": key } });
+  expect((await inspectIdeaRelease(input, keys(f.publicKey))).signatureVerified).toBe(true);
+  const der = new Uint8Array(await crypto.subtle.exportKey("spki", f.publicKey));
+  const pem = `-----BEGIN PUBLIC KEY-----\n${btoa(String.fromCharCode(...der))}\n-----END PUBLIC KEY-----`;
+  expect((await inspectIdeaRelease(input, keys(pem))).signatureVerified).toBe(true);
+
+  const sig = JSON.parse(new TextDecoder().decode(f.signature));
+  const altered = (fields: object) => ({ ...input, signature: utf8.encode(JSON.stringify({ ...sig, ...fields })) });
+  await expect(inspectIdeaRelease(altered({ algorithm: "ecdsa-p256-sha256" }))).rejects.toThrow("Unsupported IDEA signature algorithm");
+  await expect(inspectIdeaRelease(altered({ signature: sig.signature.slice(0, -2) }))).rejects.toThrow("Invalid raw P-384 signature");
+  const oldKey = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  await expect(inspectIdeaRelease(input, keys(oldKey.publicKey))).rejects.toThrow("Expected P-384 verification key");
 });
 
 it.each([false, true])("importIdeaRelease stages .idea sidecar and imports 6-digit IDEA ID (installNor=%s)", async installNor => {

@@ -179,7 +179,7 @@ const accepted = await mosaico.installFromNand(manifestPath);
 
 `saveToIdeas(unsignedBundle, { installNor: false, onProgress })` 把包保存到 Vibe Mode 的 Ideas 仓库，默认不写 NOR。`installNor: true` 在保存成功后安装到 NOR，但不会启动应用；NOR 安装失败时已保存的 Idea 保留。需要支持 Recovery RPC 0x1202/11–12 的 Vibe Mode；旧版本会返回设备错误。超时或断连时结果可能未知，请先查询设备状态，不要盲目重复提交。
 
-需要写入正式 6 位 IDEA ID 与双语 `mosaico-ideas/device-release/1` 资源时，可使用 `inspectIdeaRelease({ manifest, signature, files }, { trustedPublicKeys })` 完成离线/Web Crypto ECDSA P-256 校验，再调用 `mosaico.importIdeaRelease(pkg, { installNor, onProgress })`。SDK 会在上传前通过 `0x1202/12` 检查 `import_release`、`flash_size` 与签名 `key_id`，随后把双语展示资源与 `manifest.sig` 暂存到 `/nand/system-update/<fw_sha>/.idea/` 并由设备端验签后原子提交到 `/nand/ideas/<code>/`。
+需要写入正式 6 位 IDEA ID 与双语 `mosaico-ideas/device-release/1` 资源时，可使用 `inspectIdeaRelease({ manifest, signature, files }, { trustedPublicKeys })` 完成离线/Web Crypto ECDSA P-384 + SHA-384 校验，再调用 `mosaico.importIdeaRelease(pkg, { installNor, onProgress })`。SDK 会在上传前通过 `0x1202/12` 检查 `import_release`、`flash_size` 与签名 `key_id`，随后把双语展示资源与 `manifest.sig` 暂存到 `/nand/system-update/<fw_sha>/.idea/` 并由设备端验签后原子提交到 `/nand/ideas/<code>/`。
 
 `stageBundle`、`installViaNand`、`saveToIdeas` 和 `importIdeaRelease` 的 `onProgress` 按 `staging`（上传）、`saving-idea`（设备复制）以及 `checking-nand`（读回校验）报告各阶段累计字节和总数；阶段结束不代表整个任务已经提交。
 
