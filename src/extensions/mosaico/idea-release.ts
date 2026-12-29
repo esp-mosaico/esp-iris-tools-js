@@ -346,7 +346,8 @@ export async function inspectIdeaRelease(
     for (const assetRaw of view.assets) {
       const assetRef = asObject(assetRaw, "Invalid display asset reference");
       const assetPath = checkPackagePath(assetRef.path);
-      check(assetPath.startsWith(prefix) && !assetPath.slice(prefix.length).includes("/"), `Invalid asset path ${assetPath}`);
+      check(assetPath.startsWith(prefix), `Invalid asset path ${assetPath}`);
+      checkFilename(assetPath.slice(prefix.length));
       const assetSize = checkPositiveInt(assetRef.size, MAX_LOCALE_ASSET_BYTES);
       const assetSha = checkSha256(assetRef.sha256);
       localeBytes += assetSize;

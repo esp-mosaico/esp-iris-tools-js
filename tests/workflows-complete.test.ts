@@ -564,3 +564,77 @@ it("IDEA import treats start RPC 0x107 timeout as OutcomeUnknownError without re
     expect(rpc11Calls).toBe(1);
   }
 });
+
+it("ideaStatus routes to 0x1202/12 on data-only links and 0x1202/9 when control is present", async () => {
+  const statusPayload = (extra: Record<string, unknown> = {}) => utf8.encode(JSON.stringify({
+    revision: 5, busy: false, terminal: false, failed: false, cancelled: false,
+    command: 0, terminal_command: 0, error: 0, error_name: "ESP_OK",
+    phase: 0, received: 0, total: 0, files_verified: 0, file_count: 0,
+    preview_ready: false, preview_id: 0, preview_state: 0, preview_code: "",
+    ...extra,
+  }));
+
+  {
+    const client = new IrisClient(); clients.push(client);
+    const data = new MockDevice("data");
+    const calls: number[] = [];
+    data.onRequest = (f, d) => {
+      if (f.channel !== 0 || f.type !== C.REQUEST) return false;
+      const r = new Reader(f.payload), service = r.u16(), method = r.u16();
+      if (service !== 0x1202) return false;
+      calls.push(method);
+      const out = statusPayload({ flash_size: 16 * 1024 * 1024, import_release: true, release_key_ids: ["k1"] });
+      d.reply(f, C.RESPONSE, new Writer().u16(service).u16(method).u32(0).u16(out.length).u16(0).bytes(out).finish());
+      return true;
+    };
+    await client.attachTransport(data, "data");
+    const mosaico = new MosaicoClient(client);
+    const status = await mosaico.ideaStatus();
+    expect(calls).toEqual([12]);
+    expect(status.import_release).toBe(true);
+    expect(status.release_key_ids).toEqual(["k1"]);
+    await mosaico.ideaImportStatus();
+    expect(calls).toEqual([12, 12]);
+  }
+
+  {
+    const { client, control } = await setup();
+    const calls: number[] = [];
+    control.onRequest = (f, d) => {
+      if (f.channel !== 0 || f.type !== C.REQUEST) return false;
+      const r = new Reader(f.payload), service = r.u16(), method = r.u16();
+      if (service !== 0x1202) return false;
+      calls.push(method);
+      const out = method === 12
+        ? statusPayload({ flash_size: 16 * 1024 * 1024, import_release: true, release_key_ids: ["k2"] })
+        : statusPayload();
+      d.reply(f, C.RESPONSE, new Writer().u16(service).u16(method).u32(0).u16(out.length).u16(0).bytes(out).finish());
+      return true;
+    };
+    const mosaico = new MosaicoClient(client);
+    expect((await mosaico.ideaStatus()).revision).toBe(5);
+    expect((await mosaico.ideaImportStatus()).release_key_ids).toEqual(["k2"]);
+    expect(calls).toEqual([9, 12]);
+  }
+});
+
+it("inspectIdeaRelease rejects device/<locale>/manifest.json regardless of case", async () => {
+  for (const name of ["manifest.json", "MANIFEST.JSON"]) {
+    const f = await signedIdeaReleaseFixture();
+    const root = JSON.parse(new TextDecoder().decode(f.rootManifest));
+    const assetBytes = utf8.encode("{}");
+    const assetPath = `device/en/${name}`;
+    f.files.set(assetPath, assetBytes);
+    root.device.presentations[1].assets.push({
+      path: assetPath,
+      size: assetBytes.length,
+      sha256: hex(sha256(assetBytes)),
+    });
+    const manifest = utf8.encode(JSON.stringify(root));
+    const sig = JSON.parse(new TextDecoder().decode(f.signature));
+    sig.manifest_sha256 = hex(sha256(manifest));
+    await expect(
+      inspectIdeaRelease({ manifest, signature: utf8.encode(JSON.stringify(sig)), files: f.files }),
+    ).rejects.toThrow("Invalid IDEA component filename");
+  }
+});

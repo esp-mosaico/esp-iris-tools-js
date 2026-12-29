@@ -83,16 +83,23 @@ export class MosaicoClient {
     check(device.info?.deviceId === before.deviceId && device.info.bootId !== before.bootId && device.info.firmwareRole === 2, "Recovery transition not verified");
     validateCompatibility(device.info, this.compatibility); return device;
   }
+  /** Requires a local control session (CDC0 / UART / JTAG) on Vibe Mode v0.6.0; WebUSB data-only links return ESP_ERR_NOT_ALLOWED (0x10d). */
   async runApplication(options: RequestOptions = {}) {
     this.validate(true); const payload = await this.client.device.control.rpc(0x1202, 8, undefined, options), r = new Reader(payload);
     const address = r.u32(), elfSha256 = hex(r.take(32)); r.end(); return { accepted: true as const, address, elfSha256 };
   }
-  /** Requires Vibe Mode firmware with the local IDEA diagnostics RPC. */
-  async ideaStatus(options: RequestOptions = {}): Promise<IdeaStatus> {
+  /** Queries IDEA import status and capabilities (0x1202/12); allowed on WebUSB and other data sessions. */
+  async ideaImportStatus(options: RequestOptions & { deadlineMs?: number } = {}): Promise<IdeaStatus> {
     this.validate(true);
+    return parseIdeaStatus(await this.client.device.control.rpc(0x1202, 12, undefined, options));
+  }
+  /** Queries IDEA status via 0x1202/9 when a control link is connected, or 0x1202/12 on data-only (e.g. WebUSB) sessions. */
+  async ideaStatus(options: RequestOptions & { deadlineMs?: number } = {}): Promise<IdeaStatus> {
+    this.validate(true);
+    if (!this.client.device.hasLink("control")) return this.ideaImportStatus(options);
     return parseIdeaStatus(await this.client.device.control.rpc(0x1202, 9, undefined, options));
   }
-  /** Opens the IDEA download page on the device; unsupported on older firmware. */
+  /** Opens the IDEA download page on the device; requires a local control session on Vibe Mode v0.6.0 and is unsupported on older firmware. */
   async openIdeaDownload(options: RequestOptions = {}): Promise<void> {
     this.validate(true);
     const response = await this.client.device.control.rpc(0x1202, 10, undefined, options);
@@ -210,7 +217,7 @@ export class MosaicoClient {
       const name = options.name ?? application.projectName;
       check(/^[ -~]{1,32}$/.test(name), "IDEA name must contain 1-32 printable ASCII characters");
       // Probe the status method before uploading on older Recovery firmware.
-      parseIdeaStatus(await device.control.rpc(0x1202, 12, undefined, { signal: options.signal, deadlineMs: 2000 }));
+      await this.ideaImportStatus({ signal: options.signal, deadlineMs: 2000 });
       options.onStage?.("staging");
       await this.stageBundle(bundle, { signal: options.signal, onProgress: options.onProgress });
       const info = await this.submitAndAwaitImport(
@@ -248,7 +255,7 @@ export class MosaicoClient {
       const poll = options.pollIntervalMs ?? 500;
       check(Number.isFinite(poll) && poll >= 1, "Invalid IDEA poll interval");
       if (pkg.minimumRecoveryVersion) check(recoveryVersionSatisfies(writer.info!.appVersion, pkg.minimumRecoveryVersion), "Recovery version is too old or not comparable");
-      const probe = parseIdeaStatus(await device.control.rpc(0x1202, 12, undefined, { signal: options.signal, deadlineMs: 2000 }));
+      const probe = await this.ideaImportStatus({ signal: options.signal, deadlineMs: 2000 });
       check(probe.import_release === true, "Device firmware does not support signed IDEA release import");
       if (probe.flash_size !== undefined) check(probe.flash_size === pkg.flashSize, "IDEA flash size does not match device");
       if (probe.release_key_ids !== undefined) check(probe.release_key_ids.includes(pkg.signature.keyId), "Device does not trust the IDEA release signing key");

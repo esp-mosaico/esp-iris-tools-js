@@ -104,7 +104,7 @@ await device.files.delete("nand", "renamed.bin");
 
 路径为卷内规范相对路径。`nand` 卷由 Vibe Mode 注册，通用 SDK 不包含 NAND 驱动。此 API 访问文件系统，不支持 NAND 物理页、OOB 或坏块表操作。
 
-上传接受 `Blob`、`File`、`Uint8Array`，或提供准确 `totalSize: bigint` 的 `AsyncIterable<Uint8Array>`。写入使用 SHA-256 提交，可通过 `ifMatch: bigint` 携带 etag。丢失写入回执时，仅在同一 Session 的 WRITE_STATUS 确认偏移后继续；不会把旧文件句柄迁移到重连后的 Session。
+上传接受 `Blob`、`File`、`Uint8Array`，或提供准确 `totalSize: bigint` 的 `AsyncIterable<Uint8Array>`。写入使用 SHA-256 提交，可通过 `ifMatch: bigint` 携带 etag。丢失写入回执时，仅在同一 Session 的 WRITE_STATUS 确认偏移后继续；不会把旧文件句柄迁移到重连后的 Session。`volumes()`、`stat()`、打开流及单步目录/文件变更遇到 `FileStatus.BUSY` 时会在请求超时与取消信号范围内进行有界退避重试（不会盲目重发 `WRITE` 或 `COMMIT`）。
 
 ## `.irisfw` 与安装
 
@@ -173,9 +173,9 @@ await mosaico.installFromNandAndVerify(manifestPath, unsignedBundle);
 const accepted = await mosaico.installFromNand(manifestPath);
 ```
 
-默认检查 `esp-mosaico/v2`、`esp-mosaico`、`esp32s31`、Recovery ABI 2 及已知 layout ID；可在构造时传入明确的其他兼容性契约。产品 RPC 包括进入 Recovery、运行已安装应用（`runApplication()`）、从 NAND manifest 启动安装。
+默认检查 `esp-mosaico/v2`、`esp-mosaico`、`esp32s31`、Recovery ABI 2 及已知 layout ID；可在构造时传入明确的其他兼容性契约。产品 RPC 包括进入 Recovery、运行已安装应用（`runApplication()`）、从 NAND manifest 启动安装。其中 `runApplication()` 与 `openIdeaDownload()` 在 Vibe Mode v0.6.0 下需要本地控制会话（Web Serial CDC0 / UART / JTAG），在仅连接 WebUSB 数据链路时会返回 `ESP_ERR_NOT_ALLOWED (0x10d)`。
 
-`ideaStatus()` 和 `openIdeaDownload()` 使用较新 Vibe Mode 的本地 IDEA RPC，旧固件可能返回设备错误；前者返回设备提供的诊断字段，字节计数超过 JS 安全整数时拒绝解析。Mosaico 安装的最低 Recovery 版本检查与设备一致：接受 `X.Y` 或 `X.Y.Z`，按数字段比较并忽略后缀。通用 `UpdateWorkflow` 默认使用 SemVer，也可通过 `recoveryVersionSatisfies` 指定产品规则。
+`ideaImportStatus()` 调用 `0x1202/12` 查询 IDEA 状态与导入能力（`flash_size`、`import_release`、`release_key_ids`），支持 WebUSB 及其他已授权数据链路；`ideaStatus()` 在有控制链路时使用 `0x1202/9` 兼容旧固件，在仅数据链路时自动路由到 `0x1202/12`。`openIdeaDownload()` 与上述状态查询在旧固件上可能返回设备错误；状态字节计数超过 JS 安全整数时拒绝解析。Mosaico 安装的最低 Recovery 版本检查与设备一致：接受 `X.Y` 或 `X.Y.Z`，按数字段比较并忽略后缀。通用 `UpdateWorkflow` 默认使用 SemVer，也可通过 `recoveryVersionSatisfies` 指定产品规则。
 
 `saveToIdeas(unsignedBundle, { installNor: false, onProgress })` 把包保存到 Vibe Mode 的 Ideas 仓库，默认不写 NOR。`installNor: true` 在保存成功后安装到 NOR，但不会启动应用；NOR 安装失败时已保存的 Idea 保留。需要支持 Recovery RPC 0x1202/11–12 的 Vibe Mode；旧版本会返回设备错误。超时或断连时结果可能未知，请先查询设备状态，不要盲目重复提交。
 
