@@ -20,14 +20,18 @@ class USBDevice implements USBDeviceLike {
   configurations = [configuration]; opens = 0; closes = 0;
   claims: number[] = []; releases: number[] = []; alternates: number[][] = [];
   control: number[] = []; statuses = [1]; partialWrite = false;
+  beforeOpen?: () => Promise<void>;
+  beforeSelectConfiguration?: () => Promise<void>;
+  beforeClaimInterface?: () => Promise<void>;
+  beforeSelectAlternate?: () => Promise<void>;
   beforeStatus?: () => Promise<void>;
   constructor(readonly device = new MockDevice("data")) {}
-  async open() { this.opens++; this.opened = true; }
+  async open() { this.opens++; await this.beforeOpen?.(); this.opened = true; }
   async close() { this.closes++; this.opened = false; await this.device.close(); }
-  async selectConfiguration(value: number) { expect(value).toBe(2); this.configuration = configuration; }
-  async claimInterface(value: number) { this.claims.push(value); }
+  async selectConfiguration(value: number) { expect(value).toBe(2); await this.beforeSelectConfiguration?.(); this.configuration = configuration; }
+  async claimInterface(value: number) { await this.beforeClaimInterface?.(); this.claims.push(value); }
   async releaseInterface(value: number) { this.releases.push(value); }
-  async selectAlternateInterface(value: number, alternate: number) { this.alternates.push([value, alternate]); }
+  async selectAlternateInterface(value: number, alternate: number) { await this.beforeSelectAlternate?.(); this.alternates.push([value, alternate]); }
   checkControl(setup: USBControlTransferParameters) {
     expect(setup).toEqual({ requestType: "vendor", recipient: "interface", value: 0, index: 4, request: setup.request });
     this.control.push(setup.request);
@@ -177,4 +181,73 @@ it("keeps WebUSB as the default when both providers are supplied", async () => {
   expect(client.transport).toBe("webusb");
   await expect(client.reconnect({ timeoutMs: 100 })).rejects.toMatchObject({ code: "SELECTION_REQUIRED" });
   expect(getPorts).not.toHaveBeenCalled();
+});
+
+it("times out a hung device.open() and closes the device if it resolves late", async () => {
+  const device = new USBDevice();
+  let finishOpen!: () => void;
+  device.beforeOpen = () => new Promise<void>(resolve => { finishOpen = resolve; });
+  await expect(WebUSBTransport.open(device, { timeoutMs: 25 })).rejects.toMatchObject({ code: "TIMEOUT" });
+  expect(device.closes).toBe(0);
+  finishOpen();
+  await vi.waitFor(() => expect(device.closes).toBe(1));
+  expect(device.opened).toBe(false);
+});
+
+it("aborts hung setup steps on signal/disconnect and cleans up late claimInterface()", async () => {
+  for (const step of ["beforeSelectConfiguration", "beforeSelectAlternate"] as const) {
+    const device = new USBDevice(), usb = new USB(), abort = new AbortController();
+    let started!: () => void;
+    const waitStarted = new Promise<void>(resolve => { started = resolve; });
+    device[step] = () => { started(); return new Promise(() => {}); };
+    const opening = WebUSBTransport.open(device, { usb, signal: abort.signal });
+    const rejected = expect(opening).rejects.toMatchObject({ name: "AbortError" });
+    await waitStarted;
+    abort.abort();
+    await rejected;
+    expect(device.closes).toBe(1);
+    expect(usb.listeners.size).toBe(0);
+  }
+
+  const device = new USBDevice(), usb = new USB();
+  let started!: () => void, finishClaim!: () => void;
+  const claimStarted = new Promise<void>(resolve => { started = resolve; });
+  device.beforeClaimInterface = () => { started(); return new Promise<void>(resolve => { finishClaim = resolve; }); };
+  const opening = WebUSBTransport.open(device, { usb });
+  const rejected = expect(opening).rejects.toMatchObject({ code: "DISCONNECTED" });
+  await claimStarted;
+  usb.disconnect(device);
+  await rejected;
+  finishClaim();
+  await Promise.resolve();
+  expect(device.releases).toEqual([]);
+
+  const device2 = new USBDevice(), abort = new AbortController();
+  let started2!: () => void, finishClaim2!: () => void;
+  const claimStarted2 = new Promise<void>(resolve => { started2 = resolve; });
+  device2.beforeClaimInterface = () => { started2(); return new Promise<void>(resolve => { finishClaim2 = resolve; }); };
+  const opening2 = WebUSBTransport.open(device2, { signal: abort.signal });
+  const rejected2 = expect(opening2).rejects.toMatchObject({ name: "AbortError" });
+  await claimStarted2;
+  abort.abort();
+  await rejected2;
+  expect(device2.closes).toBe(1);
+  finishClaim2();
+  await vi.waitFor(() => expect(device2.releases).toEqual([4]));
+  expect(device2.closes).toBe(1);
+  expect(device2.opened).toBe(false);
+});
+
+it("unblocks client.close() promptly when connectUSB() hangs in device.open()", async () => {
+  const usb = new USB(), client = makeClient(usb), device = new USBDevice();
+  let started!: () => void, finishOpen!: () => void;
+  const openStarted = new Promise<void>(resolve => { started = resolve; });
+  device.beforeOpen = () => { started(); return new Promise<void>(resolve => { finishOpen = resolve; }); };
+  const connecting = client.connectUSB(device);
+  const rejected = expect(connecting).rejects.toMatchObject({ code: "DISCONNECTED" });
+  await openStarted;
+  await client.close();
+  await rejected;
+  finishOpen();
+  await vi.waitFor(() => expect(device.closes).toBe(1));
 });
