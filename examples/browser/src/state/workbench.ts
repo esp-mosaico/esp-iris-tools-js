@@ -105,6 +105,7 @@ export interface RpcHistoryItem {
 
 export interface FilesState {
   stale: boolean;
+  loadFailed: boolean;
   volume: string;
   dir: string;
   entries: FileEntry[];
@@ -159,6 +160,7 @@ export const consoleHistory = signal<string[]>([]);
 
 export const filesState = signal<FilesState>({
   stale: true,
+  loadFailed: false,
   volume: "",
   dir: "",
   entries: [],
@@ -254,8 +256,8 @@ function createClient(): IrisClient {
   });
   current.device.on("connection", event => {
     if (client !== current) return;
-    if (event.role === "data" && event.connected) {
-      filesState.value = { ...filesState.value, stale: true };
+    if (event.connected && (event.role === "data" || current.device.canUseData(Capability.FILE))) {
+      filesState.value = { ...filesState.value, stale: true, loadFailed: false };
     }
     bumpDevice();
   });
@@ -477,6 +479,7 @@ export async function disconnectDevice() {
   dataWanted = false;
   filesState.value = {
     stale: true,
+    loadFailed: false,
     volume: "",
     dir: "",
     entries: [],
@@ -785,19 +788,25 @@ export function loadFilesIfVisible() {
   void runOperation(
     translate => translate("files.loadingList"),
     async signal => {
-      const { volumes } = await client.device.files.volumes({ signal });
-      const volumeIds = volumes.map(v => v.id);
-      const volume = volumeIds[0] ?? "";
-      filesState.value = {
-        ...filesState.value,
-        volumes: volumeIds,
-        volume,
-        dir: "",
-        entries: [],
-        truncated: false,
-      };
-      if (volume) await loadDirectoryInternal(signal);
-      filesState.value = { ...filesState.value, stale: false };
+      filesState.value = { ...filesState.value, loadFailed: false };
+      try {
+        const { volumes } = await client.device.files.volumes({ signal });
+        const volumeIds = volumes.map(v => v.id);
+        const volume = volumeIds[0] ?? "";
+        filesState.value = {
+          ...filesState.value,
+          volumes: volumeIds,
+          volume,
+          dir: "",
+          entries: [],
+          truncated: false,
+        };
+        if (volume) await loadDirectoryInternal(signal);
+        filesState.value = { ...filesState.value, stale: false, loadFailed: false };
+      } catch (error) {
+        filesState.value = { ...filesState.value, stale: true, loadFailed: true };
+        throw error;
+      }
     },
   );
 }
@@ -824,6 +833,10 @@ export function openFileDirectory(dir: string) {
 }
 
 export function refreshFiles() {
+  if (filesState.value.stale) {
+    loadFilesIfVisible();
+    return;
+  }
   void runOperation(translate => translate("files.loadingDir"), loadDirectoryInternal);
 }
 

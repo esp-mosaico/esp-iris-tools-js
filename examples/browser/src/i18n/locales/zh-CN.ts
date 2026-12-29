@@ -205,6 +205,7 @@ export const zhCN = {
     emptyNeedData: "文件传输需要数据端口，请先连接数据端口",
     emptyUnsupported: "设备固件未提供文件服务",
     emptyPreparing: "正在准备文件列表…",
+    emptyLoadFailed: "读取文件列表失败，请点击“刷新”重试。",
     emptyNoVolume: "设备没有注册可访问的逻辑卷",
     emptyTruncated: "目录项过多，仅显示前 1000 项",
     emptyDir: "此目录为空",

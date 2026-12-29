@@ -209,6 +209,7 @@ export const en = {
     emptyNeedData: "File transfer requires the Data port. Connect it to continue.",
     emptyUnsupported: "The device firmware does not provide the File service",
     emptyPreparing: "Preparing file list…",
+    emptyLoadFailed: "Failed to load files. Click Refresh to try again.",
     emptyNoVolume: "No accessible logical volumes registered on the device",
     emptyTruncated: "Directory has too many entries; showing the first 1,000 items",
     emptyDir: "This directory is empty",
