@@ -1,4 +1,4 @@
-// Protocol constants derived from ESP-Iris 0.2 (Apache-2.0). See NOTICE.
+// Protocol constants derived from ESP-Iris 0.3.0 (Apache-2.0). See NOTICE.
 export const VERSION = 2;
 export const HEADER_SIZE = 32;
 export const MAX_PAYLOAD = 4000;

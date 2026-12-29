@@ -2,7 +2,9 @@ import { check } from "../errors";
 import { advances } from "../protocol/frame";
 import type { MediaChunk, MediaDescription } from "../services/media";
 
+/** Iris media pixel and audio encoding format identifiers. */
 export const MediaFormat = { RGB565: 1, RGB888: 2, JPEG: 3, PNG: 4, PCM_S16LE: 0x100, OPUS: 0x101 } as const;
+/** Complete assembled image frame yielded by `MediaService.frames()` or `MediaFrameAssembler.push()`. */
 export interface MediaFrame extends MediaChunk { description: MediaDescription; }
 
 /** Reassembles ordered scanline tiles. Incomplete frames are discarded on gaps or replacement. */
@@ -31,7 +33,7 @@ export class MediaFrameAssembler {
     if (tile.format === MediaFormat.JPEG || tile.format === MediaFormat.PNG) {
       this.discard();
       check(chunk.bytes.length > 0 && chunk.bytes.length <= this.maxFrameBytes, "Encoded frame exceeds budget");
-      // Encoded push providers submit one complete image per DATA record in Iris 0.2.
+      // Encoded push providers submit one complete image per DATA record in ESP-Iris (wire v2).
       return { ...chunk, description: { ...tile }, bytes: chunk.bytes.slice() };
     }
     check(tile.format === MediaFormat.RGB565 || tile.format === MediaFormat.RGB888, "Unsupported image stream format");

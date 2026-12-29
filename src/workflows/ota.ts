@@ -6,14 +6,17 @@ import { Capability } from "../protocol/constants";
 import type { OtaOptions } from "../services/ota";
 import { acceptBoot, validateCompatibility, validateDuration, withinDeadline, type Compatibility, type Reconnect } from "./acceptance";
 
+/** Options for `OtaWorkflow.install()`. */
 export interface OtaInstallOptions extends OtaOptions {
   executionMode?: "application" | "recovery";
   compatibility?: Compatibility; reconnect?: Reconnect; healthTimeoutMs?: number;
   onStage?: (stage: string) => void;
 }
+/** End-to-end single-image application OTA workflow with post-reboot identity and health verification. */
 export class OtaWorkflow {
   private operation = new Mutex();
   constructor(readonly client: IrisClient) {}
+  /** Installs a single ESP application `.bin` image and verifies new boot, `HEALTHY`, and crash state. */
   install(source: Blob | Uint8Array, options: OtaInstallOptions = {}) {
     return this.operation.run(async () => {
       throwIfAborted(options.signal);

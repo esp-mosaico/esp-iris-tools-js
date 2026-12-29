@@ -3,13 +3,16 @@ import { view } from "../protocol/bytes";
 import type { MediaDescription } from "../services/media";
 import { MediaFormat } from "./frames";
 
+/** Image payload paired with its negotiated `MediaDescription`. */
 export interface ImageFrame { description: MediaDescription; bytes: Uint8Array; }
+/** Options limiting maximum decoded image pixel dimensions. */
 export interface ImageDecodeOptions { maxPixels?: number; }
 function bounds(width: number, height: number, options: ImageDecodeOptions): void {
   const max = options.maxPixels ?? 4 * 1024 * 1024;
   check(Number.isSafeInteger(max) && max > 0 && max <= 16 * 1024 * 1024, "Invalid image pixel budget");
   check(Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0 && width * height <= max, "Decoded image exceeds pixel budget");
 }
+/** Converts little-endian RGB565 or RGB888 image bytes (with optional stride) into RGBA pixel data. */
 export function rawImageToRgba(frame: ImageFrame, options: ImageDecodeOptions = {}) {
   const { width, height, format } = frame.description;
   bounds(width, height, options);
@@ -70,6 +73,7 @@ function context(c: HTMLCanvasElement | OffscreenCanvas): CanvasRenderingContext
   const result = c.getContext("2d"); check(result, "Canvas 2D unavailable");
   return result as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 }
+/** Decodes a raw or encoded (`PNG`/`JPEG`) `ImageFrame` into browser `ImageData`. */
 export async function decodeImage(frame: ImageFrame, options: ImageDecodeOptions = {}): Promise<ImageData> {
   if (frame.description.format === MediaFormat.RGB565 || frame.description.format === MediaFormat.RGB888) {
     const result = rawImageToRgba(frame, options); return new ImageData(result.pixels, result.width, result.height);
@@ -82,10 +86,12 @@ export async function decodeImage(frame: ImageFrame, options: ImageDecodeOptions
     return ctx.getImageData(0, 0, info.width, info.height);
   } finally { bitmap.close(); }
 }
+/** Decodes `frame` and draws it onto a target `HTMLCanvasElement` or `OffscreenCanvas`. */
 export async function drawImageFrame(target: HTMLCanvasElement | OffscreenCanvas, frame: ImageFrame, options: ImageDecodeOptions = {}): Promise<void> {
   const image = await decodeImage(frame, options);
   target.width = image.width; target.height = image.height; context(target).putImageData(image, 0, 0);
 }
+/** Encodes an `ImageFrame` as a `image/png` `Blob`. */
 export async function imageToPng(frame: ImageFrame, options: ImageDecodeOptions = {}): Promise<Blob> {
   const image = await decodeImage(frame, options), c = canvas(image.width, image.height);
   context(c).putImageData(image, 0, 0);

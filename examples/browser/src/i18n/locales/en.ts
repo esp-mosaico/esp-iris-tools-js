@@ -2,8 +2,8 @@ export const en = {
   app: {
     title: "ESP-Iris Tools · Browser Device Workbench",
     brand: "ESP-Iris Tools",
-    subtitle: "WebUSB · ESP-Iris 0.2",
-    footer: "esp-iris-tools · WebUSB · ESP-Iris 0.2",
+    subtitle: "WebUSB · ESP-Iris 0.3",
+    footer: "esp-iris-tools · WebUSB · ESP-Iris 0.3",
   },
   common: {
     connect: "Select Serial Port",
@@ -109,9 +109,9 @@ export const en = {
   gate: {
     needConnectionTitle: "No device connected",
     needConnectionBody:
-      "Connect an ESP-Iris 0.2 device via USB to use this module. The workbench automatically identifies Control and Data ports.",
+      "Connect an ESP-Iris 0.3 device via USB to use this module. The workbench automatically identifies Control and Data ports.",
     needConnectionUsbBody:
-      "Connect an ESP-Iris 0.2 device via WebUSB to use this module.",
+      "Connect an ESP-Iris 0.3 device via WebUSB to use this module.",
     needDataTitle: "Data port required",
     needDataBody:
       "This feature transfers binary data over the Data link. Select the other serial port of the same device to continue.",
@@ -134,7 +134,7 @@ export const en = {
     heroBadge: "Zero-Install USB Workbench",
     heroTitle: "Connect your ESP-Iris device in the browser",
     heroLead:
-      "Plug in an ESP-Iris 0.2 device over USB to inspect live logs, manage files, install signed or unsigned firmware, and mirror screen & audio — no drivers, Python, or local gateway required.",
+      "Plug in an ESP-Iris 0.3 device over USB to inspect live logs, manage files, install signed or unsigned firmware, and mirror screen & audio — no drivers, Python, or local gateway required.",
     step1Title: "Pick any serial port of the device",
     step1Body:
       "Connect via USB and click Select Serial Port. The workbench automatically detects whether it is the Control or Data port — order does not matter.",

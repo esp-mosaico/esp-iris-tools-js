@@ -6,7 +6,9 @@ import { hex, Reader, text, utf8, Writer } from "../protocol/bytes";
 import { Capability, Channel, ControlType, OtaType as O } from "../protocol/constants";
 import type { IrisSession, RequestOptions } from "../session/session";
 import { decodeJob, dataSessionProvider, type DataSessionProvider, type SessionProvider } from "./control";
+/** Options for `OtaService.transfer()`. */
 export interface OtaOptions extends RequestOptions { onProgress?: (progress: { stage: string; bytes: number; total: number }) => void; }
+/** Single-image ESP application OTA transfer and status service. */
 export class OtaService {
   private operation = new Mutex();
   constructor(private readonly getSession: SessionProvider, private readonly acquireData: DataSessionProvider = dataSessionProvider(getSession)) {}
@@ -16,6 +18,7 @@ export class OtaService {
     const partition = text.decode(r.take(length)); r.end(); check(active <= 1 && progressPermille <= 1000 && received <= total, "Invalid OTA status");
     return { jobId, total, received, progressPermille, active: !!active, result, partition };
   }
+  /** Queries active or last OTA job status from the device. */
   status(options: RequestOptions = {}) { return this.sessionStatus(this.getSession("any", Capability.OTA), options); }
   /** Transfer a single ESP application image. This receipt does not assert post-reboot health. */
   transfer(source: Blob | Uint8Array, options: OtaOptions = {}) {

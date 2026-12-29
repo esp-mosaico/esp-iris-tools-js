@@ -6,13 +6,16 @@ import { check, IrisError, OutcomeUnknownError, throwIfAborted } from "../errors
 import type { UpdateOptions } from "../services/system-update";
 import { acceptBoot, bundleTarget, validateBundleInventory, validateCompatibility, validateDuration, versionAtLeast, withinDeadline, type Compatibility, type Inventory, type Reconnect } from "./acceptance";
 export { validateCompatibility, type Compatibility, type Reconnect } from "./acceptance";
+/** Options for `UpdateWorkflow.install()`. */
 export interface InstallOptions extends UpdateOptions {
   compatibility?: Compatibility; reconnect?: Reconnect; healthTimeoutMs?: number; onStage?: (stage: string) => void;
   recoveryVersionSatisfies?: (actual: string, minimum: string) => boolean;
 }
+/** End-to-end `.irisfw` installation workflow covering Recovery entry, transfer, reboot, and acceptance. */
 export class UpdateWorkflow {
   private operation = new Mutex();
   constructor(readonly client: IrisClient) {}
+  /** Installs an inspected `.irisfw` bundle and verifies new boot, `HEALTHY`, firmware identity, and inventory. */
   install(bundle: IrisFwBundle, options: InstallOptions = {}) {
     return this.operation.run(async () => {
       bundleData(bundle); throwIfAborted(options.signal);

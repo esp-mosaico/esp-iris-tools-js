@@ -6,6 +6,7 @@ import { strictJson } from "./strict-json";
 import { MAX_BUNDLE, safeMember, unzipBounded } from "./zip";
 export type { IrisFwBundle, BundleComponent, FirmwareImage } from "./model";
 export { ComponentKind } from "./model";
+/** Options for `inspectIrisFw()`. */
 export interface InspectOptions { trustedPublicKey?: CryptoKey | string; signal?: AbortSignal; }
 export { CHIP_TARGETS, inspectFirmware } from "./firmware";
 import { CHIP_TARGETS, inspectFirmware } from "./firmware";
@@ -40,6 +41,7 @@ async function verifySignature(manifest: Uint8Array, signature: Uint8Array, key:
   check(publicKey.type === "public" && publicKey.algorithm.name === "ECDSA" && (publicKey.algorithm as EcKeyAlgorithm).namedCurve === "P-256", "Expected P-256 verification key");
   check(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, publicKey, derSignature(signature).slice().buffer, manifest.slice().buffer), "Invalid bundle signature");
 }
+/** Validates an `.irisfw` archive (bounds, strict JSON, hashes, image headers, optional P-256 signature) into a frozen bundle. */
 export async function inspectIrisFw(source: Blob | Uint8Array, options: InspectOptions = {}): Promise<IrisFwBundle> {
   check((source instanceof Blob ? source.size : source.length) <= MAX_BUNDLE, "Bundle exceeds 32 MiB"); throwIfAborted(options.signal);
   const input = source instanceof Blob ? new Uint8Array(await source.arrayBuffer()) : source.slice();

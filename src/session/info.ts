@@ -3,7 +3,9 @@ import { concat, equal, hex, utf8 } from "../protocol/bytes";
 import { MAX_PAYLOAD, TlvTag as T, VERSION } from "../protocol/constants";
 import type { Frame } from "../protocol/frame";
 import { decodeTlv, tlvBigInt, tlvNumber, tlvText, type TlvFields } from "../protocol/tlv";
+/** Iris link role (`"control"` or `"data"`). */
 export type LinkRole = "control" | "data";
+/** Parsed device identity and capability metadata announced in Iris `HELLO`. */
 export interface DeviceInfo {
   deviceId: string; bootId: bigint; sessionId: number; role: LinkRole;
   capabilities: bigint; maxPayload: number; dataAvailable: boolean;

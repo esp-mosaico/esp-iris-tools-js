@@ -6,13 +6,19 @@ import { IrisSession } from "./session/session";
 import type { ByteTransport, SerialPortLike, SerialProvider, USBDeviceFilter, USBDeviceLike, USBProvider } from "./transport/types";
 import { browserUSB, IRIS_USB_FILTER, WebUSBTransport, type USBOpenOptions } from "./transport/web-usb";
 import { browserSerial, WebSerialTransport, type SerialOpenOptions } from "./transport/web-serial";
+/** Context passed to `onPortSelection` when manual serial port re-authorization is needed. */
 export interface PortSelectionRequest {
   role: LinkRole; deviceId?: string; previousBootId?: bigint; reason: unknown; signal: AbortSignal;
 }
+/** Callback invoked to request a newly authorized serial port during reconnection. */
 export type PortSelector = (request: PortSelectionRequest) => Promise<SerialPortLike>;
+/** Context passed to `onDeviceSelection` when manual WebUSB device re-authorization is needed. */
 export interface DeviceSelectionRequest extends PortSelectionRequest { role: "data"; }
+/** Callback invoked to request a newly authorized USB device during reconnection. */
 export type DeviceSelector = (request: DeviceSelectionRequest) => Promise<USBDeviceLike>;
+/** Transport backend used by `IrisClient`. */
 export type ClientTransport = "webusb" | "webserial";
+/** Configuration options for constructing an `IrisClient`. */
 export interface ClientOptions {
   transport?: ClientTransport; usb?: USBProvider; usbOptions?: Omit<USBOpenOptions, "usb" | "signal" | "sessionControls">;
   /** The application calls requestDevice() from a button's user gesture. */
@@ -21,11 +27,14 @@ export interface ClientOptions {
   /** The application renders a button; it must call requestPort() from that button's user gesture. */
   onPortSelection?: PortSelector;
 }
+/** Options controlling device/port reconnection behavior. */
 export interface ReconnectOptions {
   signal?: AbortSignal; timeoutMs?: number; previousBootId?: bigint; data?: boolean;
   onPortSelection?: PortSelector; onDeviceSelection?: DeviceSelector; selectionDelayMs?: number;
 }
+/** High-level browser client managing device transport, handshakes, pairing, and reconnection. */
 export class IrisClient {
+  /** Bound logical device exposing control, file, update, media, OTA, and crash services. */
   readonly device = new IrisDevice();
   private readonly owner = crypto.getRandomValues(new Uint8Array(16));
   private ports = new Map<LinkRole, SerialPortLike>(); private lifecycle = new Mutex(); private generation = 0;
@@ -36,13 +45,16 @@ export class IrisClient {
   private reconnecting = new Set<AbortController>();
   private reconnection = new Mutex();
   constructor(readonly options: ClientOptions = {}) {}
+  /** Active or configured transport mode (`"webusb"` by default). */
   get transport(): ClientTransport {
     return this.connectedTransport ?? this.options.transport ??
       (this.options.usb || this.options.onDeviceSelection || !(this.options.serial || this.options.onPortSelection) ? "webusb" : "webserial");
   }
+  /** Active WebUSB provider (defaults to `navigator.usb`). */
   get usb(): USBProvider { return this.options.usb ?? browserUSB(); }
   /** Call directly from a user gesture. */
   requestDevice(filters: USBDeviceFilter[] = [IRIS_USB_FILTER]): Promise<USBDeviceLike> { return this.usb.requestDevice({ filters }); }
+  /** Enumerates previously authorized USB devices matching the provider. */
   getDevices(): Promise<USBDeviceLike[]> { return this.usb.getDevices(); }
   /** WebUSB provides the binary data link, including control RPCs and updates. */
   connectUSB(device: USBDeviceLike, signal?: AbortSignal): Promise<IrisDevice> {
@@ -72,10 +84,13 @@ export class IrisClient {
       }, scope.signal);
     } finally { signal?.removeEventListener("abort", cancel); this.openingUSB.delete(scope); }
   }
+  /** Active Web Serial provider (defaults to `navigator.serial`). */
   get serial(): SerialProvider { return this.options.serial ?? browserSerial(); }
   /** Call directly from a user gesture. No authorization dialog is opened by connect(). */
   requestPort(filters = [{ usbVendorId: 0x303a, usbProductId: 0x4002 }]): Promise<SerialPortLike> { return this.serial.requestPort({ filters }); }
+  /** Enumerates previously authorized serial ports matching the provider. */
   getPorts(): Promise<SerialPortLike[]> { return this.serial.getPorts(); }
+  /** Opens a Web Serial port, performs the Iris handshake, and attaches it to `device`. */
   connect(port: SerialPortLike, role: LinkRole | "auto" = "auto", signal?: AbortSignal): Promise<IrisDevice> {
     const generation = this.generation;
     return this.lifecycle.run(async () => {
@@ -220,6 +235,7 @@ export class IrisClient {
       await delay(250, signal);
     }
   }
+  /** Closes all active links, cancels pending reconnections, and releases underlying transports. */
   async close(): Promise<void> {
     this.generation++;
     const pendingUSB = this.openingUSB.size > 0;

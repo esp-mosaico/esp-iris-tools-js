@@ -1,15 +1,18 @@
 import { IrisError } from "../errors";
 import type { ByteTransport, SerialPortLike, SerialProvider } from "./types";
+/** Returns `navigator.serial` or throws `IrisError("UNSUPPORTED")` outside secure/supported browsers. */
 export function browserSerial(): SerialProvider {
   if (typeof navigator === "undefined" || !("serial" in navigator)) throw new IrisError("UNSUPPORTED", "Web Serial requires a supported browser and secure context");
   return navigator.serial as SerialProvider;
 }
+/** Options for opening a `WebSerialTransport`. */
 export interface SerialOpenOptions {
   baudRate?: number; bufferSize?: number;
   /** CDC needs DTR. Use preserve for UART/JTAG with board-specific reset wiring. */
   signals?: "cdc" | "preserve";
   label?: string;
 }
+/** `ByteTransport` wrapping a browser Web Serial port. */
 export class WebSerialTransport implements ByteTransport {
   private reader: ReadableStreamDefaultReader<Uint8Array>;
   private writer: WritableStreamDefaultWriter<Uint8Array>;
@@ -20,6 +23,7 @@ export class WebSerialTransport implements ByteTransport {
     this.reader = port.readable.getReader(); this.writer = port.writable.getWriter();
     this.label = options.label ?? "Web Serial";
   }
+  /** Opens the serial port with configured baud rate and DTR/RTS signal handling. */
   static async open(port: SerialPortLike, options: SerialOpenOptions = {}): Promise<WebSerialTransport> {
     try {
       await port.open({ baudRate: options.baudRate ?? 115200, bufferSize: options.bufferSize ?? 65536, flowControl: "none" });

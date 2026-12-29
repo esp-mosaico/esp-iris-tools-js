@@ -6,15 +6,20 @@ import { Capability, Channel, FileStatus, FileType as F } from "../protocol/cons
 import type { Frame } from "../protocol/frame";
 import type { IrisSession, RequestOptions } from "../session/session";
 import { dataSessionProvider, type DataSessionProvider, type SessionProvider } from "./control";
+/** Error carrying the device's `FileStatus` code from a failed file operation. */
 export class FileServiceError extends IrisError {
   constructor(readonly status: number) { super("FILE", `File service status ${status}`); }
 }
+/** File or directory metadata returned by `stat()`, `list()`, `mkdir()`, `write()`, and `rename()`. */
 export interface FileMetadata { kind: "file" | "directory"; size: bigint; mtimeSeconds: bigint; etag: bigint; }
+/** Cumulative byte progress reported during file reads and writes. */
 export interface TransferProgress { bytes: bigint; total: bigint; }
+/** Options for `FileService.write()`. */
 export interface FileWriteOptions extends RequestOptions {
   overwrite?: boolean; ifMatch?: bigint; totalSize?: bigint;
   onProgress?: (progress: TransferProgress) => void;
 }
+/** Accepted input types for uploading files to the device. */
 export type UploadSource = Blob | Uint8Array | AsyncIterable<Uint8Array>;
 function pathPayload(volume: string, path: string): Uint8Array {
   check(/^[A-Za-z0-9_-]{1,15}$/.test(volume), "Invalid volume ID");
@@ -37,6 +42,7 @@ async function* sourceChunks(source: UploadSource): AsyncGenerator<Uint8Array> {
     for (let offset = 0; offset < source.size; offset += 65536) yield new Uint8Array(await source.slice(offset, offset + 65536).arrayBuffer());
   } else yield* source;
 }
+/** Filesystem operations on device volumes (such as `nand`) over a data-capable link. */
 export class FileService {
   constructor(getSession: SessionProvider, private readonly acquireData: DataSessionProvider = dataSessionProvider(getSession)) {}
   private session(options: RequestOptions) { return this.acquireData(Capability.FILE, options); }
@@ -77,6 +83,7 @@ export class FileService {
       }
     }
   }
+  /** Lists mounted file volumes and negotiated transfer limits. */
   async volumes(options: RequestOptions = {}) {
     const { session: s, release } = await this.session(options);
     try {
@@ -89,6 +96,7 @@ export class FileService {
       }); r.end(); return { chunkMax, pathMax, volumes };
     } finally { release(); }
   }
+  /** Reads metadata for a file or directory within a volume. */
   async stat(volume: string, path: string, options: RequestOptions = {}): Promise<FileMetadata> {
     const { session: s, release } = await this.session(options);
     try {
@@ -96,6 +104,7 @@ export class FileService {
       const m = metadata(r); r.end(); return m;
     } finally { release(); }
   }
+  /** Streams directory entries under `volume` and `path`. */
   async *list(volume: string, path = "", options: RequestOptions = {}): AsyncGenerator<FileMetadata & { name: string }> {
     const { session: s, release } = await this.session(options);
     try {
@@ -113,6 +122,7 @@ export class FileService {
       } finally { await s.request(Channel.FILE, F.CLOSE, undefined, { streamId: id, timeoutMs: 2000 }).catch(() => {}); }
     } finally { release(); }
   }
+  /** Streams file contents in chunks starting at `options.offset`. */
   async *read(volume: string, path: string, options: RequestOptions & { offset?: bigint; length?: bigint; onProgress?: (p: TransferProgress) => void } = {}): AsyncGenerator<Uint8Array> {
     const { session: s, release } = await this.session(options);
     try {
@@ -132,6 +142,7 @@ export class FileService {
       } finally { await s.request(Channel.FILE, F.CLOSE, undefined, { streamId: id, timeoutMs: 2000 }).catch(() => {}); }
     } finally { release(); }
   }
+  /** Downloads a file completely into an in-memory `Blob` (default limit: 32 MiB). */
   async readBlob(volume: string, path: string, options: RequestOptions & { maxBytes?: number } = {}): Promise<Blob> {
     const parts: ArrayBuffer[] = []; let size = 0;
     for await (const bytes of this.read(volume, path, options)) {
@@ -144,6 +155,7 @@ export class FileService {
     check(state >= 1 && state <= 3 && r.take(3).every(b => !b), "Invalid write status");
     const result = r.u16(); check(result <= 14 && r.u16() === 0, "Invalid write result"); r.end(); return { committed, expected, state, result };
   }
+  /** Uploads a file with SHA-256 commit verification and optional `ifMatch` etag check. */
   async write(volume: string, path: string, source: UploadSource, options: FileWriteOptions = {}): Promise<FileMetadata & { sha256: string }> {
     const { session: s, release } = await this.session(options);
     try {
@@ -191,6 +203,7 @@ export class FileService {
       } finally { if (!complete) await s.request(Channel.FILE, F.ABORT, undefined, { streamId: id, timeoutMs: 2000 }).catch(() => {}); }
     } finally { release(); }
   }
+  /** Creates a directory at `path` inside `volume`. */
   async mkdir(volume: string, path: string, options: RequestOptions = {}): Promise<FileMetadata> {
     const { session: s, release } = await this.session(options);
     try {
@@ -198,12 +211,14 @@ export class FileService {
       const result = metadata(r); r.end(); return result;
     } finally { release(); }
   }
+  /** Deletes a file or empty directory at `path` inside `volume`. */
   async delete(volume: string, path: string, options: RequestOptions = {}): Promise<void> {
     const { session: s, release } = await this.session(options);
     try {
       (await this.requestWithBusyRetry(s, F.DELETE, pathPayload(volume, path), F.DELETE_RESPONSE, options)).reader.end();
     } finally { release(); }
   }
+  /** Renames or moves a file or directory within `volume`. */
   async rename(volume: string, source: string, destination: string, options: RequestOptions = {}): Promise<FileMetadata> {
     pathPayload(volume, source); pathPayload(volume, destination);
     const v = utf8.encode(volume), a = utf8.encode(source), b = utf8.encode(destination);

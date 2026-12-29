@@ -7,8 +7,11 @@ import { ConsoleDecoder, encodeRecord } from "../protocol/console";
 import { advances, encodeFrame, FrameDecoder, type Frame } from "../protocol/frame";
 import type { ByteTransport } from "../transport/types";
 import { parseHello, type DeviceInfo, type LinkRole } from "./info";
+/** Wire encoding state for a session (`"binary"` for data/WebUSB, `"console"` or transition states for CDC0). */
 export type WireMode = "console" | "entering-data" | "binary" | "exiting-data";
+/** Per-request timeout, cancellation, stream, and idempotency options. */
 export interface RequestOptions { timeoutMs?: number; signal?: AbortSignal; streamId?: number; readOnly?: boolean; }
+/** Options configuring an `IrisSession` handshake and keepalive loop. */
 export interface SessionOptions {
   role: LinkRole | "auto"; ownerId: Uint8Array; timeoutMs?: number;
   keepaliveMs?: number;
@@ -16,6 +19,7 @@ export interface SessionOptions {
   validateHello?: (info: DeviceInfo) => void;
 }
 interface Pending { resolve(frame: Frame): void; reject(error: unknown): void; channel: number; type: number; }
+/** Events emitted by an individual `IrisSession`. */
 export interface SessionEvents {
   state: "negotiating" | "ready" | "closed";
   wireModeChanged: WireMode;
@@ -25,6 +29,7 @@ export interface SessionEvents {
   ready: DeviceInfo;
   closed: unknown;
 }
+/** Manages Iris handshake, owner binding, frame sequencing, flow-control credits, and wire-mode switching. */
 export class IrisSession extends Emitter<SessionEvents> {
   info?: DeviceInfo;
   healthyBootId?: bigint;
@@ -83,6 +88,7 @@ export class IrisSession extends Emitter<SessionEvents> {
   get ownerId(): Uint8Array { return this.owner.slice(); }
   /** Bounded replay protects initial BOOT/HEALTHY events while the client attaches the session. */
   get recentEvents(): readonly Frame[] { return this.events.slice(); }
+  /** Performs the Iris `HELLO`/`HELLO_ACK`/`AUTH_RESULT` handshake and resolves with `DeviceInfo`. */
   async connect(signal?: AbortSignal): Promise<DeviceInfo> {
     throwIfAborted(signal);
     if (!this.started) {
@@ -242,6 +248,7 @@ export class IrisSession extends Emitter<SessionEvents> {
       catch (cause) { void this.close(cause); throw new OutcomeUnknownError("Write interrupted; outcome is unknown", cause); }
     });
   }
+  /** Sends a protocol request frame and awaits its correlated response frame. */
   async request(channel: number, type: number, payload: Uint8Array = new Uint8Array(), options: RequestOptions = {}): Promise<Frame> {
     check(channel !== Channel.CONTROL || ![C.SWITCH_DATA, C.SWITCH_CONSOLE].includes(type as 27 | 29), "Use the wire mode API to switch encoding");
     while (this.switching) await withSignal(this.switching, options.signal);
@@ -285,7 +292,9 @@ export class IrisSession extends Emitter<SessionEvents> {
         .catch(error => this.close(error)).finally(() => { this.pingPending = false; });
     }, interval);
   }
+  /** Switches a `CONSOLE_DATA_SWITCH`-capable control session into binary frame mode. */
   enterDataMode(options: RequestOptions = {}): Promise<void> { return this.switchMode(true, options); }
+  /** Switches a `CONSOLE_DATA_SWITCH`-capable control session back into text console mode. */
   exitDataMode(options: RequestOptions = {}): Promise<void> { return this.switchMode(false, options); }
   private async switchMode(enter: boolean, options: RequestOptions): Promise<void> {
     throwIfAborted(options.signal);
@@ -343,10 +352,12 @@ export class IrisSession extends Emitter<SessionEvents> {
   private sendCredit(channel: number, bytes: number, streamId = 0): Promise<void> {
     return this.send(Channel.CONTROL, C.CREDIT, new Writer().u8(channel).bytes(new Uint8Array(3)).u32(bytes).finish(), 0, streamId);
   }
+  /** Grants receive buffer credit for a streaming channel/stream ID. */
   async credit(channel: number, bytes: number, streamId = 0): Promise<void> {
     while (this.switching) await this.switching;
     await this.sendCredit(channel, bytes, streamId);
   }
+  /** Writes a single printable command line to the text console when in console wire mode. */
   async consoleWrite(line: string, signal?: AbortSignal): Promise<void> {
     check(this.role === "control" && this.state === "ready", "Console unavailable");
     if (this.switching || this.mode !== "console") throw new IrisError("BUSY", "Console unavailable during data mode");
@@ -355,6 +366,7 @@ export class IrisSession extends Emitter<SessionEvents> {
     const bytes = utf8.encode(line + "\n"); check(bytes.length <= 256, "Console input too long");
     await this.writeBytes(bytes, signal);
   }
+  /** Closes the session, rejects pending requests, and closes the underlying transport. */
   close(reason: unknown = new IrisError("DISCONNECTED", "Session closed")): Promise<void> {
     if (this.closing) return this.closing;
     this.state = "closed"; clearInterval(this.keepalive); if (this.probe) clearInterval(this.probe); clearTimeout(this.probeStart); this.detection = undefined;

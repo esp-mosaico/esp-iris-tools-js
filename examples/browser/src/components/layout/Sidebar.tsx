@@ -95,7 +95,7 @@ export function Sidebar() {
           <span class="text-[15px] font-semibold tracking-tight text-[var(--text)] truncate">
             {t("app.brand")}
           </span>
-          <span class="text-[11px] font-mono text-[var(--text-muted)] shrink-0">0.2</span>
+          <span class="text-[11px] font-mono text-[var(--text-muted)] shrink-0">0.3</span>
         </div>
         <button
           type="button"
@@ -306,7 +306,7 @@ export function Sidebar() {
 
       {/* Quiet single-line footer */}
       <div class="px-5 py-3 border-t border-[var(--border)] text-[11px] text-[var(--text-muted)]">
-        {usesWebUsb.value ? "WebUSB" : "Web Serial"} · ESP-Iris 0.2
+        {usesWebUsb.value ? "WebUSB" : "Web Serial"} · ESP-Iris 0.3
       </div>
     </aside>
   );

@@ -24,16 +24,19 @@ export function isIdeaBundleCompatible(bundle: IrisFwBundle): boolean {
     bundle.components.every(c => c.flags === 0 && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(c.filename) &&
       c.filename.toLowerCase() !== "manifest.json");
 }
+/** Options for `MosaicoClient.saveToIdeas()`. */
 export interface IdeaImportOptions {
   signal?: AbortSignal; timeoutMs?: number; pollIntervalMs?: number; installNor?: boolean;
   name?: string; onProgress?: (progress: NandProgress) => void;
   onStage?: (stage: "staging" | "checking-nand" | "saving-idea" | "verified") => void;
 }
+/** Options for `MosaicoClient.importIdeaRelease()`. */
 export interface IdeaReleaseImportOptions {
   signal?: AbortSignal; timeoutMs?: number; pollIntervalMs?: number; installNor?: boolean;
   onProgress?: (progress: NandProgress) => void;
   onStage?: (stage: "staging" | "checking-nand" | "saving-idea" | "verified") => void;
 }
+/** IDEA importer status and capability snapshot returned by `ideaStatus()` and `ideaImportStatus()`. */
 export interface IdeaStatus {
   revision: number; busy: boolean; terminal: boolean; failed: boolean; cancelled: boolean;
   command: number; terminal_command: number; error: number; error_name: string; phase: number;
@@ -57,9 +60,11 @@ function parseIdeaStatus(payload: Uint8Array): IdeaStatus {
   if (status.release_key_ids !== undefined) check(Array.isArray(status.release_key_ids) && status.release_key_ids.every(k => typeof k === "string"), "Invalid IDEA status release_key_ids");
   return status as unknown as IdeaStatus;
 }
+/** Default compatibility contract for ESP-Mosaico / Vibe Mode devices. */
 export const MOSAICO_COMPATIBILITY: Readonly<Compatibility> = {
   chipTarget: "esp32s31", productContract: "esp-mosaico/v2", boardId: "esp-mosaico", layoutId: "mosaico-retained-test-2m-v2", recoveryAbi: 2,
 };
+/** Product-specific client for Mosaico / Vibe Mode Recovery, NAND installs, and IDEA library imports. */
 export class MosaicoClient {
   private workflow: UpdateWorkflow;
   private nandWorkflow: NandInstallWorkflow;
@@ -71,9 +76,11 @@ export class MosaicoClient {
     const info = this.client.device.session("any").info!; validateCompatibility(info, this.compatibility);
     if (recovery) check(info.firmwareRole === 2, "This operation requires Vibe Mode/Recovery");
   }
+  /** Installs an inspected `.irisfw` bundle using Mosaico Recovery compatibility and version rules. */
   install(bundle: IrisFwBundle, options: InstallOptions = {}) {
     this.validate(); return this.workflow.install(bundle, { ...options, recoveryVersionSatisfies: options.recoveryVersionSatisfies ?? recoveryVersionSatisfies, compatibility: { ...this.compatibility, ...options.compatibility } });
   }
+  /** Transitions the device into Vibe Mode / Recovery and verifies the rebooted session. */
   async enterRecovery(options: { signal?: AbortSignal; reconnect?: Reconnect } = {}) {
     this.validate(); const before = this.client.device.info!; if (before.firmwareRole === 2) return this.client.device;
     try { await this.client.device.control.rpc(0x7fff, 2, undefined, { signal: options.signal, deadlineMs: 2000 }); }
@@ -111,9 +118,11 @@ export class MosaicoClient {
     const response = await this.client.device.control.rpc(0x1201, 2, utf8.encode(manifestPath), { ...options, deadlineMs: 5000 });
     check(response.length === 0, "Unexpected NAND installation response"); return { accepted: true as const, manifestPath };
   }
+  /** Verifies staged NAND files against `bundle`, starts installation, and verifies post-reboot state. */
   installFromNandAndVerify(manifestPath: string, bundle: IrisFwBundle, options: NandInstallOptions = {}) {
     return this.nandWorkflow.install(manifestPath, bundle, options);
   }
+  /** Stages an unsigned `.irisfw` bundle to NAND, launches installation, and verifies post-reboot state. */
   async installViaNand(bundle: IrisFwBundle, options: NandInstallOptions = {}) {
     validateDuration(options.timeoutMs ?? 180000);
     check(options.pollIntervalMs === undefined || Number.isFinite(options.pollIntervalMs) && options.pollIntervalMs >= 1, "Invalid NAND poll interval");
