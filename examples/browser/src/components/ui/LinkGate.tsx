@@ -1,6 +1,6 @@
 import { Cable, ShieldAlert, Usb } from "lucide-preact";
 import { useI18n } from "../../i18n";
-import { connectSelectedPort, deviceSnapshot, isBusy } from "../../state/workbench";
+import { connectSelectedPort, deviceSnapshot, isBusy, usesWebUsb } from "../../state/workbench";
 import { Button } from "./Button";
 
 export interface LinkGateProps {
@@ -26,8 +26,8 @@ export function LinkGate({
 
   if (!online) {
     title = t("gate.needConnectionTitle");
-    body = t("gate.needConnectionBody");
-    actionLabel = t("connection.connectAny");
+    body = t(usesWebUsb.value ? "gate.needConnectionUsbBody" : "gate.needConnectionBody");
+    actionLabel = t(usesWebUsb.value ? "connection.connectAny" : "common.connect");
     icon = "usb";
   } else if (requirement === "data" && !dataAvailable) {
     title = t("gate.needDataTitle");

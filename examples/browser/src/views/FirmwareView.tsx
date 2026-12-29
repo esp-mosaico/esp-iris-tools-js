@@ -225,7 +225,7 @@ export function FirmwareView() {
               {t("firmware.preflightFailed")}
             </h4>
             <p class="text-[13px] text-rose-700 dark:text-rose-300 leading-relaxed break-words">
-              {describeError(inspectErr, t).text}
+              {describeError(inspectErr, t, usesWebUsb.value ? "webusb" : "webserial").text}
             </p>
           </div>
         </div>
@@ -551,7 +551,7 @@ export function FirmwareView() {
                 </h4>
               </div>
               <p class="text-[13px] text-rose-800 dark:text-rose-300 leading-relaxed break-words">
-                {describeError(result.error, t).text}
+                {describeError(result.error, t, usesWebUsb.value ? "webusb" : "webserial").text}
               </p>
             </>
           )}

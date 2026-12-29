@@ -127,6 +127,7 @@ export function OverviewView() {
       : null;
 
   const showAddOtherLink = !usesWebUsb.value && online && !(control && data) && (data || info.dataAvailable);
+  const switchableCdc0 = !usesWebUsb.value && control && !data && device.supports(Capability.CONSOLE_DATA_SWITCH, "control");
   const binaryMode = device.wireMode === "binary" || device.wireMode === "entering-data" || device.wireMode === "exiting-data";
   const showControlOnly = control && !dataAvailable;
   const canRefresh = !busy && online && supports(Capability.STATUS);
@@ -146,7 +147,7 @@ export function OverviewView() {
                 {t("connection.offlineBannerTitle")}
               </div>
               <p class="text-[13px] text-[var(--text-secondary)] mt-0.5">
-                {t("connection.offlineBannerBody")}
+                {t(usesWebUsb.value ? "connection.offlineBannerUsbBody" : "connection.offlineBannerBody")}
               </p>
             </div>
           </div>
@@ -164,12 +165,12 @@ export function OverviewView() {
             <div>
               <div class="text-sm font-medium text-[var(--text)]">
                 {control
-                  ? t("connection.remainingDataTitle")
+                  ? t(switchableCdc0 ? "connection.remainingDataSwitchableTitle" : "connection.remainingDataTitle")
                   : t("connection.remainingControlTitle")}
               </div>
               <p class="text-[13px] text-[var(--text-muted)] mt-0.5">
                 {control
-                  ? t("connection.remainingDataHint")
+                  ? t(switchableCdc0 ? "connection.remainingDataSwitchableHint" : "connection.remainingDataHint")
                   : t("connection.remainingControlHint")}
               </p>
             </div>

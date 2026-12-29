@@ -169,12 +169,14 @@ export function Sidebar() {
           </div>
 
           <div class="flex flex-col gap-1.5 pt-0.5 text-xs">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-[var(--text-muted)]">{t("connection.controlPort")}</span>
-              <Badge id="control-link" tone={control ? "success" : "neutral"} dot>
-                {control ? t("connection.online") : t("connection.notConnected")}
-              </Badge>
-            </div>
+            {(!usesWebUsb.value || control) && (
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[var(--text-muted)]">{t("connection.controlPort")}</span>
+                <Badge id="control-link" tone={control ? "success" : "neutral"} dot>
+                  {control ? t("connection.online") : t("connection.notConnected")}
+                </Badge>
+              </div>
+            )}
             {(info.dataAvailable || data) && (
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[var(--text-muted)]">{t("connection.dataPort")}</span>

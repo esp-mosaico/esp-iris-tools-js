@@ -54,7 +54,7 @@ export const en = {
     unsupported:
       "This workbench needs a desktop browser with WebUSB or Web Serial support, opened over HTTPS or localhost.",
     webusbHint: "Use Chrome or Edge over HTTPS or localhost. If device access is denied, allow USB access in the browser prompt and check your Linux udev permissions.",
-    linuxUdev: 'For Linux access, add `SUBSYSTEM=="usb", ATTR{idVendor}=="303a", ATTR{idProduct}=="4002", TAG+="uaccess"` to `/etc/udev/rules.d/70-esp-iris.rules`, then reload udev rules and reconnect.',
+    linuxUdev: 'For Linux access, add `SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="303a", ATTR{idProduct}=="4002", TAG+="uaccess"` to `/etc/udev/rules.d/70-esp-iris.rules`, then reload udev rules and reconnect.',
   },
   connection: {
     transport: "USB connection method",
@@ -89,12 +89,17 @@ export const en = {
     offlineBannerTitle: "Device connection lost",
     offlineBannerBody:
       "The device may have rebooted or been unplugged. Try reconnecting using previously authorized ports.",
+    offlineBannerUsbBody:
+      "The device may have rebooted or been unplugged. Try reconnecting using the previously authorized USB device.",
     remainingControlTitle: "Connect Control Port (optional)",
     remainingControlHint:
       "Data features are ready. Select the other serial port of the same device to enable the interactive text console.",
     remainingDataTitle: "Connect Data Port (optional)",
     remainingDataHint:
       "Files, firmware updates, live screen mirroring, and audio require the Data port. Select the other serial port of the same device.",
+    remainingDataSwitchableTitle: "Connect dedicated Data Port (optional)",
+    remainingDataSwitchableHint:
+      "CDC0 automatically switches to binary mode for files and updates. Connect the second serial port only if you want to keep the text console active concurrently.",
     deviceFallbackName: "ESP-Iris Device",
     deviceIdLabel: "Device ID",
     versionPrefix: "v{{version}}",
@@ -105,6 +110,8 @@ export const en = {
     needConnectionTitle: "No device connected",
     needConnectionBody:
       "Connect an ESP-Iris 0.2 device via USB to use this module. The workbench automatically identifies Control and Data ports.",
+    needConnectionUsbBody:
+      "Connect an ESP-Iris 0.2 device via WebUSB to use this module.",
     needDataTitle: "Data port required",
     needDataBody:
       "This feature transfers binary data over the Data link. Select the other serial port of the same device to continue.",
@@ -430,6 +437,21 @@ export const en = {
     SELECTION_REQUIRED: "Serial port re-selection is required.",
     BUFFER_LIMIT: "Media stream exceeded the receive buffer.",
   },
+  irisCodesUsb: {
+    UNSUPPORTED: "WebUSB requires a supported browser over HTTPS or localhost.",
+    PORT_OPEN: "Unable to open USB device. Check browser permission, Linux udev rules, or close other tools using the data session.",
+    SELECTION_REQUIRED: "USB device re-selection is required.",
+  },
+  deviceErrors: {
+    "103": "Invalid state or device busy",
+    "106": "Operation not supported by firmware",
+    "107": "Device operation timed out",
+    "10d": "Not allowed on the current link",
+    "7a01": "NAND storage is full",
+    "7a02": "Incompatible flash size, chip, or Recovery version",
+    "7a05": "Ideas library is full",
+    "7a07": "IDEA release signature verification failed",
+  },
   protocolHints: {
     wrongRole: "Selected port has a different Iris role than required. Pick the other port on the same device.",
     samePort: "This serial port is already connected. Pick the other port on the same device.",
@@ -453,12 +475,14 @@ export const en = {
     noPortSelected: "No serial port selected.",
     aborted: "Operation cancelled.",
     securityError: "Browser denied serial access. Open this page via HTTPS or localhost.",
+    securityErrorUsb: "Browser denied USB device access. Allow WebUSB permission over HTTPS or localhost.",
     withDetail: "{{text}} ({{detail}})",
     outcomeUnknown:
       "Outcome unconfirmed: the device may have already executed this operation. Check device status instead of resubmitting blindly.{{cause}}",
     outcomeCause: " Cause: {{cause}}",
     fileFailed: "File operation failed: {{reason}}",
     deviceRejected: "Device rejected the request (error code 0x{{code}}).",
+    deviceRejectedWithHint: "Device rejected the request (error code 0x{{code}}: {{hint}}).",
   },
   splash: {
     eyebrow: "CELESTIAL OPTICS · ESP-IRIS",

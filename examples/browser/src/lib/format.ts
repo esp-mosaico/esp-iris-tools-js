@@ -156,17 +156,26 @@ const PROTOCOL_HINT_PATTERNS: [RegExp, string][] = [
   [/Invalid relative file path|File path too long|Invalid volume ID/, "invalidPath"],
 ];
 
+const USB_IRIS_CODE_KEYS = new Set(["UNSUPPORTED", "PORT_OPEN", "SELECTION_REQUIRED"]);
+const KNOWN_DEVICE_ERRORS = new Set(["103", "106", "107", "10d", "7a01", "7a02", "7a05", "7a07"]);
+
 export interface LocalizedMessage {
   text: string;
   tone: "info" | "error" | "warn";
 }
 
 /** Turns SDK and browser errors into a localized message; original message stays in parentheses. */
-export function describeError(error: unknown, t: TranslateFn = defaultT): LocalizedMessage {
+export function describeError(
+  error: unknown,
+  t: TranslateFn = defaultT,
+  transport: "webusb" | "webserial" = "webserial",
+): LocalizedMessage {
   if (error instanceof DOMException) {
     if (error.name === "NotFoundError") return { text: t("errors.noPortSelected"), tone: "info" };
     if (error.name === "AbortError") return { text: t("errors.aborted"), tone: "info" };
-    if (error.name === "SecurityError") return { text: t("errors.securityError"), tone: "error" };
+    if (error.name === "SecurityError") {
+      return { text: t(transport === "webusb" ? "errors.securityErrorUsb" : "errors.securityError"), tone: "error" };
+    }
   }
   if (!(error instanceof Error)) return { text: String(error), tone: "error" };
   const withDetail = (text: string, tone: LocalizedMessage["tone"] = "error"): LocalizedMessage => ({
@@ -174,7 +183,7 @@ export function describeError(error: unknown, t: TranslateFn = defaultT): Locali
     tone,
   });
   if (error instanceof OutcomeUnknownError) {
-    const causeText = error.cause instanceof Error ? describeError(error.cause, t).text : "";
+    const causeText = error.cause instanceof Error ? describeError(error.cause, t, transport).text : "";
     return {
       text: t("errors.outcomeUnknown", {
         cause: causeText ? t("errors.outcomeCause", { cause: causeText }) : "",
@@ -190,8 +199,15 @@ export function describeError(error: unknown, t: TranslateFn = defaultT): Locali
     return withDetail(t("errors.fileFailed", { reason }));
   }
   if (error instanceof DeviceError) {
+    const code = (error.deviceCode >>> 0).toString(16);
+    if (KNOWN_DEVICE_ERRORS.has(code)) {
+      return {
+        text: t("errors.deviceRejectedWithHint", { code, hint: t(`deviceErrors.${code}`) }),
+        tone: "error",
+      };
+    }
     return {
-      text: t("errors.deviceRejected", { code: (error.deviceCode >>> 0).toString(16) }),
+      text: t("errors.deviceRejected", { code }),
       tone: "error",
     };
   }
@@ -201,7 +217,8 @@ export function describeError(error: unknown, t: TranslateFn = defaultT): Locali
     return withDetail(t(`protocolHints.${hintKey}`));
   }
   if (error instanceof IrisError && IRIS_CODE_KEYS.has(error.code)) {
-    return withDetail(t(`irisCodes.${error.code}`));
+    const prefix = transport === "webusb" && USB_IRIS_CODE_KEYS.has(error.code) ? "irisCodesUsb" : "irisCodes";
+    return withDetail(t(`${prefix}.${error.code}`));
   }
   return { text: `${error.name}: ${error.message}`, tone: "error" };
 }

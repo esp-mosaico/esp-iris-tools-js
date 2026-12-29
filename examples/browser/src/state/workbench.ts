@@ -294,8 +294,8 @@ export function pushErrorToast(error: unknown) {
       (linux ? " " + translate("support.linuxUdev") : ""), "error");
     return;
   }
-  const tone = describeError(error, t).tone;
-  pushToast(translate => describeError(error, translate).text, tone);
+  const tone = describeError(error, t, transportMode.value).tone;
+  pushToast(translate => describeError(error, translate, transportMode.value).text, tone);
 }
 
 export function dismissToast(id: number) {

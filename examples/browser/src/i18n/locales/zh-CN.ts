@@ -56,7 +56,7 @@ export const zhCN = {
     unsupported:
       "此工作台需要支持 WebUSB 或 Web Serial 的桌面浏览器，并通过 HTTPS 或 localhost 打开。",
     webusbHint: "请使用 HTTPS 或 localhost 上的 Chrome 或 Edge。设备访问被拒绝时，请在浏览器提示中允许 USB 访问，并检查 Linux udev 权限。",
-    linuxUdev: 'Linux 用户请将 `SUBSYSTEM=="usb", ATTR{idVendor}=="303a", ATTR{idProduct}=="4002", TAG+="uaccess"` 写入 `/etc/udev/rules.d/70-esp-iris.rules`，重新加载 udev 规则后重连设备。',
+    linuxUdev: 'Linux 用户请将 `SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="303a", ATTR{idProduct}=="4002", TAG+="uaccess"` 写入 `/etc/udev/rules.d/70-esp-iris.rules`，重新加载 udev 规则后重连设备。',
   },
   connection: {
     transport: "USB 连接方式",
@@ -90,12 +90,16 @@ export const zhCN = {
       "该设备只有控制链路：可以使用控制台、RPC 和截图；文件、固件更新和实时画面需要提供数据端口的固件。",
     offlineBannerTitle: "设备已断开",
     offlineBannerBody: "设备可能已重启或被拔出。可以尝试使用已授权的串口重新连接。",
+    offlineBannerUsbBody: "设备可能已重启或被拔出。可以尝试使用已授权的 USB 设备重新连接。",
     remainingControlTitle: "按需连接控制端口",
     remainingControlHint:
       "当前可使用数据链路支持的功能；如需文本控制台，请选择同一设备的另一个串口，页面会自动识别。",
     remainingDataTitle: "按需连接数据端口",
     remainingDataHint:
       "文件、固件更新、实时画面和音频需要数据端口。请选择同一设备的另一个串口，页面会自动识别。",
+    remainingDataSwitchableTitle: "按需连接独立数据端口（可选）",
+    remainingDataSwitchableHint:
+      "当前 CDC0 可自动切换到二进制模式完成文件传输与固件更新；仅需在同时保持文本控制台输出时连接第二个串口。",
     deviceFallbackName: "ESP-Iris 设备",
     deviceIdLabel: "设备 ID",
     versionPrefix: "版本 {{version}}",
@@ -106,6 +110,8 @@ export const zhCN = {
     needConnectionTitle: "尚未连接设备",
     needConnectionBody:
       "请通过 USB 连接运行 ESP-Iris 0.2 的设备。页面会自动识别控制端口与数据端口，无需按顺序连接。",
+    needConnectionUsbBody:
+      "请通过 WebUSB 连接运行 ESP-Iris 0.2 的设备。",
     needDataTitle: "需要连接数据端口",
     needDataBody: "此功能需要通过数据链路传输二进制数据。请选择同一设备的另一个串口继续。",
     needDataUnsupportedBody: "当前固件未提供数据端口，无法使用此功能。",
@@ -421,6 +427,21 @@ export const zhCN = {
     SELECTION_REQUIRED: "需要重新选择串口。",
     BUFFER_LIMIT: "媒体数据过快，超出接收缓冲。",
   },
+  irisCodesUsb: {
+    UNSUPPORTED: "WebUSB 需要通过 HTTPS 或 localhost 打开支持的浏览器。",
+    PORT_OPEN: "无法打开 USB 设备，请检查浏览器授权、Linux udev 权限，或关闭其他占用数据会话的工具。",
+    SELECTION_REQUIRED: "需要重新选择 USB 设备。",
+  },
+  deviceErrors: {
+    "103": "当前状态不允许或设备忙",
+    "106": "固件不支持此操作",
+    "107": "设备操作超时",
+    "10d": "当前连接链路无权执行此操作",
+    "7a01": "NAND 存储空间不足",
+    "7a02": "设备 Flash 容量、芯片或 Recovery 版本不兼容",
+    "7a05": "Ideas 仓库数量已达上限",
+    "7a07": "IDEA 发布签名校验失败",
+  },
   protocolHints: {
     wrongRole: "所选串口与本次所需的端口角色不符，请选择同一设备的另一个串口。",
     samePort: "这个串口已经连接，请选择同一设备的另一个串口。",
@@ -444,12 +465,14 @@ export const zhCN = {
     noPortSelected: "未选择串口。",
     aborted: "操作已取消。",
     securityError: "浏览器拒绝了串口访问。请通过 HTTPS 或 localhost 打开页面。",
+    securityErrorUsb: "浏览器拒绝了 USB 设备访问。请在 HTTPS 或 localhost 页面中允许 WebUSB 权限。",
     withDetail: "{{text}}（{{detail}}）",
     outcomeUnknown:
       "结果未确认：设备可能已经执行了该操作。请先查看设备状态，不要直接重复提交。{{cause}}",
     outcomeCause: " 原因：{{cause}}",
     fileFailed: "文件操作失败：{{reason}}",
     deviceRejected: "设备拒绝了请求（错误码 0x{{code}}）。",
+    deviceRejectedWithHint: "设备拒绝了请求（错误码 0x{{code}}：{{hint}}）。",
   },
   splash: {
     eyebrow: "观星器象 · ESP-IRIS",
