@@ -146,6 +146,7 @@ const PROTOCOL_HINT_PATTERNS: [RegExp, string][] = [
   [/Signed bundle requires a trust key/, "signedNeedsKey"],
   [/Unsigned bundle rejected/, "unsignedWithKey"],
   [/Invalid bundle signature|Expected SPKI PEM|Expected P-256/, "invalidSig"],
+  [/Invalid IDEA release signature|Expected P-384 verification key|Expected SPKI PEM or raw P-384|Invalid IDEA release key/, "invalidIdeaSig"],
   [/Invalid ESP application image|Unknown ESP chip ID|Missing application identity/, "invalidImage"],
   [/Missing ZIP directory|Invalid archive|Unsupported bundle schema/, "invalidBundle"],
   [/chip mismatch|target mismatch/, "chipMismatch"],

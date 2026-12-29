@@ -21,7 +21,12 @@ import {
   type FirmwareImage,
   type IrisFwBundle,
 } from "esp-iris-tools/bundle";
-import { isIdeaBundleCompatible, MosaicoClient } from "esp-iris-tools/mosaico";
+import {
+  inspectIdeaRelease,
+  isIdeaBundleCompatible,
+  MosaicoClient,
+  type IdeaReleasePackage,
+} from "esp-iris-tools/mosaico";
 import { hex, unhex } from "esp-iris-tools/protocol";
 import {
   drawImageFrame,
@@ -31,14 +36,26 @@ import {
 } from "esp-iris-tools/media";
 import { t, type TranslateFn } from "../i18n";
 import { describeError, formatBytes, formatClock, stageLabel } from "../lib/format";
+import {
+  parseIdeaReleaseFiles,
+  parseIdeaReleaseKeys,
+  parseIdeaReleaseZip,
+} from "../lib/idea-release";
 
 export type NavTab = "overview" | "screen" | "console" | "files" | "firmware" | "advanced";
 export type DeviceStatus = Awaited<ReturnType<IrisDevice["control"]["status"]>>;
 export type FileEntry = FileMetadata & { name: string };
 export type PreparedFirmware =
   | { kind: "bundle"; file: File; bundle: IrisFwBundle }
-  | { kind: "image"; file: File; image: FirmwareImage };
-export type InstallMethod = "online" | "nand" | "ideas" | "recovery" | "application";
+  | { kind: "image"; file: File; image: FirmwareImage }
+  | {
+      kind: "idea-release";
+      label: string;
+      size: number;
+      pkg: IdeaReleasePackage;
+      source: { kind: "zip"; file: File } | { kind: "folder"; files: File[] };
+    };
+export type InstallMethod = "online" | "nand" | "ideas" | "idea-release" | "recovery" | "application";
 
 export interface ToastItem {
   id: number;
@@ -91,7 +108,13 @@ export interface MediaStatusInfo {
 }
 
 export type FirmwareInstallResult =
-  | { kind: "success"; outcome: { verified: true; info: DeviceStatus }; method: InstallMethod; installedNor?: boolean }
+  | {
+      kind: "success";
+      outcome: { verified: true; info: DeviceStatus };
+      method: InstallMethod;
+      installedNor?: boolean;
+      ideaCode?: string;
+    }
   | { kind: "error"; error: unknown };
 
 export interface RpcHistoryItem {
@@ -169,6 +192,7 @@ export const filesState = signal<FilesState>({
 });
 
 export const selectedFirmwareFile = signal<File | null>(null);
+export const selectedIdeaReleaseFolder = signal<File[] | null>(null);
 export const selectedPublicKeyFile = signal<File | null>(null);
 export const preparedFirmware = signal<PreparedFirmware | null>(null);
 export const firmwareInspectError = signal<unknown>(null);
@@ -984,6 +1008,7 @@ export async function deleteDeviceEntry(entry: FileEntry) {
 
 export function availableInstallMethods(prepared: PreparedFirmware | null): InstallMethod[] {
   if (!prepared) return [];
+  if (prepared.kind === "idea-release") return ["idea-release"];
   return prepared.kind === "bundle" ? ["online", "nand", "ideas"] : ["recovery", "application"];
 }
 
@@ -995,7 +1020,12 @@ export function getInstallMethodBlocker(
   if (!prepared) return undefined;
   const d = client.device;
   const isMosaico = d.info?.productContract === "esp-mosaico/v2";
-  if ((method === "nand" || method === "ideas") && prepared.kind === "bundle") {
+  if (method === "idea-release" && prepared.kind === "idea-release") {
+    if (d.info && !isMosaico) return translate("firmware.blockerNandMosaico");
+    if (d.connected && d.info?.firmwareRole !== 2) return translate("firmware.blockerNandRole");
+    if (!d.canUseData(Capability.FILE)) return translate("firmware.blockerNoFileService");
+    if (!d.supports(Capability.RPC)) return translate("firmware.blockerNoRpc");
+  } else if ((method === "nand" || method === "ideas") && prepared.kind === "bundle") {
     if (prepared.bundle.signatureVerified) return translate("firmware.blockerNandSigned");
     if (method === "ideas" && !isIdeaBundleCompatible(prepared.bundle))
       return translate("firmware.blockerIdeaBundle");
@@ -1024,7 +1054,12 @@ export async function inspectFirmwareFiles(
   fwFile: File | null = selectedFirmwareFile.value,
   keyFile: File | null = selectedPublicKeyFile.value,
 ) {
+  if (!fwFile && selectedIdeaReleaseFolder.value) {
+    await inspectIdeaReleaseFolder(selectedIdeaReleaseFolder.value, keyFile);
+    return;
+  }
   selectedFirmwareFile.value = fwFile;
+  if (fwFile) selectedIdeaReleaseFolder.value = null;
   selectedPublicKeyFile.value = keyFile;
   preparedFirmware.value = null;
   saveIdeaToNor.value = false;
@@ -1046,6 +1081,17 @@ export async function inspectFirmwareFiles(
             kind: "image",
             file: fwFile,
             image: inspectFirmware(new Uint8Array(await fwFile.arrayBuffer())),
+          };
+        } else if (/\.zip$/i.test(fwFile.name)) {
+          const input = await parseIdeaReleaseZip(new Uint8Array(await fwFile.arrayBuffer()), signal);
+          const trustedPublicKeys = keyFile ? await parseIdeaReleaseKeys(keyFile, input.signature) : undefined;
+          const pkg = await inspectIdeaRelease(input, trustedPublicKeys ? { trustedPublicKeys } : {});
+          next = {
+            kind: "idea-release",
+            label: fwFile.name,
+            size: fwFile.size,
+            pkg,
+            source: { kind: "zip", file: fwFile },
           };
         } else {
           next = {
@@ -1069,7 +1115,51 @@ export async function inspectFirmwareFiles(
   );
 }
 
+export async function inspectIdeaReleaseFolder(
+  fileList: FileList | File[],
+  keyFile: File | null = selectedPublicKeyFile.value,
+) {
+  const files = Array.from(fileList);
+  if (!files.length) return;
+  selectedFirmwareFile.value = null;
+  selectedIdeaReleaseFolder.value = files;
+  selectedPublicKeyFile.value = keyFile;
+  preparedFirmware.value = null;
+  saveIdeaToNor.value = false;
+  firmwareInspectError.value = null;
+  firmwareResult.value = null;
+  installStages.value = [];
+
+  await runOperation(
+    translate => translate("firmware.inspecting"),
+    async signal => {
+      try {
+        const input = await parseIdeaReleaseFiles(files, signal);
+        const trustedPublicKeys = keyFile ? await parseIdeaReleaseKeys(keyFile, input.signature) : undefined;
+        const pkg = await inspectIdeaRelease(input, trustedPublicKeys ? { trustedPublicKeys } : {});
+        const firstRel = files[0]?.webkitRelativePath;
+        const folderName = firstRel && firstRel.includes("/") ? firstRel.split("/")[0]! : "IDEA release";
+        const next: PreparedFirmware = {
+          kind: "idea-release",
+          label: folderName,
+          size: files.reduce((sum, f) => sum + f.size, 0),
+          pkg,
+          source: { kind: "folder", files },
+        };
+        preparedFirmware.value = next;
+        installMethod.value = "idea-release";
+      } catch (error) {
+        firmwareInspectError.value = error;
+      }
+    },
+  );
+}
+
 export function clearFirmwarePublicKey() {
+  if (selectedIdeaReleaseFolder.value && !selectedFirmwareFile.value) {
+    void inspectIdeaReleaseFolder(selectedIdeaReleaseFolder.value, null);
+    return;
+  }
   void inspectFirmwareFiles(selectedFirmwareFile.value, null);
 }
 
@@ -1079,21 +1169,36 @@ export async function startFirmwareInstall() {
   if (!target || !info) return;
   const method = installMethod.value;
   const installNor = saveIdeaToNor.value;
+  const targetLabel = target.kind === "idea-release" ? target.label : target.file.name;
 
   const methodTitleKey: Record<InstallMethod, string> = {
     online: "firmware.methodOnlineTitle",
     nand: "firmware.methodNandTitle",
     ideas: "firmware.methodIdeasTitle",
+    "idea-release": "firmware.methodIdeaReleaseTitle",
     recovery: "firmware.methodRecoveryTitle",
     application: "firmware.methodAppTitle",
   };
 
+  const confirmMessage =
+    target.kind === "idea-release"
+      ? t(installNor ? "firmware.confirmIdeaReleaseNorBody" : "firmware.confirmIdeaReleaseBody", {
+          file: targetLabel,
+          code: target.pkg.code,
+        })
+      : method === "ideas"
+        ? t(installNor ? "firmware.confirmIdeaNorBody" : "firmware.confirmIdeaBody", { file: targetLabel })
+        : t("firmware.confirmBody", { file: targetLabel, method: t(methodTitleKey[method]) });
+
+  const confirmLabel =
+    target.kind === "idea-release"
+      ? t("firmware.importIdeaReleaseButton")
+      : t(method === "ideas" ? "firmware.saveIdeaButton" : "firmware.installButton");
+
   const confirmed = await confirmDialog({
     title: t("firmware.confirmTitle", { target: info.projectName || info.deviceId }),
-    message: method === "ideas"
-      ? t(installNor ? "firmware.confirmIdeaNorBody" : "firmware.confirmIdeaBody", { file: target.file.name })
-      : t("firmware.confirmBody", { file: target.file.name, method: t(methodTitleKey[method]) }),
-    confirmLabel: t(method === "ideas" ? "firmware.saveIdeaButton" : "firmware.installButton"),
+    message: confirmMessage,
+    confirmLabel,
   });
   if (!confirmed) return;
 
@@ -1128,6 +1233,13 @@ export async function startFirmwareInstall() {
             onStage,
             onProgress,
           });
+        } else if (target.kind === "idea-release") {
+          outcome = await new MosaicoClient(client).importIdeaRelease(target.pkg, {
+            signal,
+            installNor,
+            onStage,
+            onProgress,
+          });
         } else if (method === "ideas") {
           outcome = await new MosaicoClient(client).saveToIdeas(target.bundle, {
             signal, installNor, onStage, onProgress,
@@ -1146,8 +1258,18 @@ export async function startFirmwareInstall() {
         }
         recordStage("verified");
         deviceStatus.value = outcome.info;
-        firmwareResult.value = { kind: "success", outcome, method, installedNor: method === "ideas" && installNor };
-        return translate => translate(method === "ideas" ? "firmware.resultIdeasNotice" : "firmware.resultSuccessNotice");
+        const ideaCode = target.kind === "idea-release" ? target.pkg.code : undefined;
+        firmwareResult.value = {
+          kind: "success",
+          outcome,
+          method,
+          installedNor: (method === "ideas" || method === "idea-release") && installNor,
+          ideaCode,
+        };
+        return translate =>
+          method === "idea-release"
+            ? translate("firmware.resultIdeaReleaseNotice", { code: ideaCode ?? "" })
+            : translate(method === "ideas" ? "firmware.resultIdeasNotice" : "firmware.resultSuccessNotice");
       } catch (error) {
         firmwareResult.value = { kind: "error", error };
         throw error;
