@@ -5,4 +5,4 @@ from ESP-Iris 0.2, Copyright Espressif Systems, licensed under Apache-2.0.
 Source: https://github.com/esp-mosaico/esp-mosaico-utils/tree/main/ESP-Iris
 The TypeScript browser implementation and adaptations are maintained here.
 
-Reference protocol SHA-256: c3157e01ba5ba0159b2299e1b0b005768337602bc0b0198e7a82b8067dc67329
+Reference protocol SHA-256: 22307a0ca3de567d850dd8b1783fea49ab0df6abcf6d8310c1c07da0f9db979a

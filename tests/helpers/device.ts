@@ -66,7 +66,10 @@ export class MockDevice implements ByteTransport {
         if (f.type === C.SWITCH_DATA || f.type === C.SWITCH_CONSOLE) {
           if (!(this.caps & Capability.CONSOLE_DATA_SWITCH) || f.payload.length || this.role !== "control") throw new Error("Unexpected switch");
           const enter = f.type === C.SWITCH_DATA;
-          if (enter !== (this.decoder instanceof ConsoleDecoder)) throw new Error("Wrong encoding");
+          if (enter !== (this.decoder instanceof ConsoleDecoder)) {
+            this.reply(f, C.ERROR, new Writer().u32(0x103).u8(Channel.CONTROL).u8(f.type).u16(0).finish());
+            continue;
+          }
           this.reply(f, enter ? C.SWITCH_DATA_ACK : C.SWITCH_CONSOLE_ACK);
           this.decoder = enter ? new FrameDecoder() : new ConsoleDecoder(true);
         }

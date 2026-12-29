@@ -42,6 +42,7 @@ export const Capability = {
   SESSION_REOPEN: 131072n,
   CRASH_LOOP: 262144n,
   TASK_MEMORY: 524288n,
+  USB_PAIRING: 1n << 20n,
   CONSOLE_DATA_SWITCH: 1n << 21n,
 } as const;
 export const ControlType = {
@@ -63,6 +64,8 @@ export const ControlType = {
   AUTH_RESULT: 22,
   TASKS_REQUEST: 23,
   TASKS_RESPONSE: 24,
+  PAIRING_REQUEST: 25,
+  PAIRING_RESPONSE: 26,
   SWITCH_DATA: 27,
   SWITCH_DATA_ACK: 28,
   SWITCH_CONSOLE: 29,
