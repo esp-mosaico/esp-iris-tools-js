@@ -302,6 +302,9 @@ SDK 同步分发事件，用户监听回调应保持简短。原始 console 字�
 ```sh
 pnpm install --frozen-lockfile
 pnpm check
+pnpm lint
+pnpm format:check
+# 格式化项目文件：pnpm format
 pnpm dev
 
 # 首次运行浏览器测试时安装 Chromium：
@@ -309,6 +312,7 @@ pnpm exec playwright install chromium --only-shell
 pnpm test:browser
 ```
 
+- 代码检查与格式化：`oxlint`（`.oxlintrc.json`）与 `oxfmt`（`.oxfmtrc.json`）。
 - 库构建：`tsdown`（输出 ESM、`.d.ts` 与 sourcemap）。
 - 示例开发与构建：`vite`。
 - 单元测试：`vitest`；静态类型检查：`tsc --noEmit`。

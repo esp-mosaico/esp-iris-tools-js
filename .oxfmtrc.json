@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 120,
+  "tabWidth": 2,
+  "useTabs": false,
+  "semi": true,
+  "singleQuote": false,
+  "arrowParens": "avoid",
+  "ignorePatterns": ["pnpm-lock.yaml", "tests/fixtures/golden_vectors.json"]
+}

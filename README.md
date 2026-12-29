@@ -302,6 +302,9 @@ Runtime dependencies are `fflate` and `@noble/hashes` (`fflate` is only imported
 ```sh
 pnpm install --frozen-lockfile
 pnpm check
+pnpm lint
+pnpm format:check
+# Format project files: pnpm format
 pnpm dev
 
 # Install Chromium once before running browser tests:
@@ -309,6 +312,7 @@ pnpm exec playwright install chromium --only-shell
 pnpm test:browser
 ```
 
+- Linting & formatting: `oxlint` (configured via `.oxlintrc.json`) and `oxfmt` (configured via `.oxfmtrc.json`).
 - Library bundling: `tsdown` (ESM + `.d.ts` + sourcemaps).
 - Example dev/build: `vite`.
 - Unit tests: `vitest`; typechecking: `tsc --noEmit`.
