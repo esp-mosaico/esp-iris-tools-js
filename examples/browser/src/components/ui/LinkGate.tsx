@@ -10,11 +10,7 @@ export interface LinkGateProps {
   compact?: boolean;
 }
 
-export function LinkGate({
-  require: requirement,
-  capabilityName,
-  capabilityMissing = false,
-}: LinkGateProps) {
+export function LinkGate({ require: requirement, capabilityName, capabilityMissing = false }: LinkGateProps) {
   const { t } = useI18n();
   const { info, online, control, dataAvailable } = deviceSnapshot.value;
   const busy = isBusy.value;

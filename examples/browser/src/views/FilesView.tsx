@@ -48,9 +48,7 @@ export function FilesView() {
 
   const filteredEntries = ready
     ? state.entries.filter(entry =>
-        filterText.trim()
-          ? entry.name.toLowerCase().includes(filterText.trim().toLowerCase())
-          : true,
+        filterText.trim() ? entry.name.toLowerCase().includes(filterText.trim().toLowerCase()) : true,
       )
     : [];
 
@@ -100,24 +98,14 @@ export function FilesView() {
               class="bg-transparent text-[13px] font-mono font-medium text-[var(--text)] outline-none disabled:opacity-50"
             >
               {state.volumes.map(id => (
-                <option
-                  key={id}
-                  value={id}
-                  class="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
-                >
+                <option key={id} value={id} class="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">
                   {id}
                 </option>
               ))}
             </select>
           </label>
 
-          <Button
-            id="refresh-files"
-            variant="secondary"
-            size="sm"
-            disabled={!canRefresh}
-            onClick={refreshFiles}
-          >
+          <Button id="refresh-files" variant="secondary" size="sm" disabled={!canRefresh} onClick={refreshFiles}>
             <RefreshCw class="w-3.5 h-3.5" />
             {t("common.refresh")}
           </Button>
@@ -241,10 +229,7 @@ export function FilesView() {
                 const isDir = entry.kind === "directory";
                 const fullPath = state.dir ? `${state.dir}/${entry.name}` : entry.name;
                 return (
-                  <tr
-                    key={fullPath}
-                    class="h-11 hover:bg-[var(--surface-muted)]/60 transition-colors"
-                  >
+                  <tr key={fullPath} class="h-11 hover:bg-[var(--surface-muted)]/60 transition-colors">
                     <td class="py-2 px-4">
                       <div class="flex items-center gap-2.5 min-w-0">
                         {isDir ? (

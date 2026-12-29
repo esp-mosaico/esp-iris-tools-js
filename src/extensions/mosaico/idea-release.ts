@@ -85,8 +85,7 @@ function asObject(value: unknown, message = "Expected JSON object"): Record<stri
 
 function checkFields(o: Record<string, unknown>, required: string[], optional: string[] = []): void {
   check(
-    required.every(k => Object.hasOwn(o, k)) &&
-      Object.keys(o).every(k => required.includes(k) || optional.includes(k)),
+    required.every(k => Object.hasOwn(o, k)) && Object.keys(o).every(k => required.includes(k) || optional.includes(k)),
     "Missing or unknown field",
   );
 }
@@ -122,8 +121,12 @@ function checkPackagePath(value: unknown): string {
 }
 
 function checkFilename(value: unknown): string {
-  check(typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value) && value.toLowerCase() !== "manifest.json",
-    "Invalid IDEA component filename");
+  check(
+    typeof value === "string" &&
+      /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value) &&
+      value.toLowerCase() !== "manifest.json",
+    "Invalid IDEA component filename",
+  );
   return value;
 }
 
@@ -149,16 +152,23 @@ function lookupKey(
 async function importPublicKey(key: CryptoKey | string): Promise<CryptoKey> {
   if (typeof key !== "string") {
     check(
-      key.type === "public" && key.algorithm.name === "ECDSA" && (key.algorithm as EcKeyAlgorithm).namedCurve === "P-384",
+      key.type === "public" &&
+        key.algorithm.name === "ECDSA" &&
+        (key.algorithm as EcKeyAlgorithm).namedCurve === "P-384",
       "Expected P-384 verification key",
     );
     return key;
   }
   if (/^04[0-9a-f]{192}$/.test(key)) {
     const raw = unhex(key);
-    return crypto.subtle.importKey("raw", raw.slice().buffer, { name: "ECDSA", namedCurve: "P-384" }, false, ["verify"]);
+    return crypto.subtle.importKey("raw", raw.slice().buffer, { name: "ECDSA", namedCurve: "P-384" }, false, [
+      "verify",
+    ]);
   }
-  check(/^-----BEGIN PUBLIC KEY-----[\s\S]*-----END PUBLIC KEY-----\s*$/.test(key), "Expected SPKI PEM or raw P-384 hex public key");
+  check(
+    /^-----BEGIN PUBLIC KEY-----[\s\S]*-----END PUBLIC KEY-----\s*$/.test(key),
+    "Expected SPKI PEM or raw P-384 hex public key",
+  );
   const base64 = key.replace(/-----[A-Z ]+-----|\s/g, "");
   const der = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
   return crypto.subtle.importKey("spki", der.buffer, { name: "ECDSA", namedCurve: "P-384" }, false, ["verify"]);
@@ -181,10 +191,16 @@ export async function inspectIdeaRelease(
   checkFields(sigObj, ["schema", "algorithm", "key_id", "manifest_sha256", "signature"]);
   check(sigObj.schema === "mosaico-ideas/release-signature/1", "Unsupported IDEA signature schema");
   check(sigObj.algorithm === "ecdsa-p384-sha384", "Unsupported IDEA signature algorithm");
-  check(typeof sigObj.key_id === "string" && /^[A-Za-z0-9._-]{1,32}$/.test(sigObj.key_id), "Invalid IDEA signing key ID");
+  check(
+    typeof sigObj.key_id === "string" && /^[A-Za-z0-9._-]{1,32}$/.test(sigObj.key_id),
+    "Invalid IDEA signing key ID",
+  );
   const sigManifestSha = checkSha256(sigObj.manifest_sha256);
   check(sigManifestSha === rootManifestSha256, "IDEA signature manifest SHA-256 mismatch");
-  check(typeof sigObj.signature === "string" && /^[0-9a-f]{192}$/.test(sigObj.signature), "Invalid raw P-384 signature");
+  check(
+    typeof sigObj.signature === "string" && /^[0-9a-f]{192}$/.test(sigObj.signature),
+    "Invalid raw P-384 signature",
+  );
 
   const signature: IdeaReleaseSignature = Object.freeze({
     schema: "mosaico-ideas/release-signature/1",
@@ -214,7 +230,12 @@ export async function inspectIdeaRelease(
   check(rootObj.schema === "mosaico-ideas/device-release/1", "Unsupported IDEA release schema");
   const releaseId = checkIdentity(rootObj.release_id);
   let author: string | undefined;
-  if (typeof rootObj.author === "string" && rootObj.author.length > 0 && rootObj.author.length <= 128 && /\S/.test(rootObj.author)) {
+  if (
+    typeof rootObj.author === "string" &&
+    rootObj.author.length > 0 &&
+    rootObj.author.length <= 128 &&
+    /\S/.test(rootObj.author)
+  ) {
     author = rootObj.author;
   }
 
@@ -235,14 +256,25 @@ export async function inspectIdeaRelease(
   check(sha256Hex(fwManifestBytes) === firmwareManifestSha256, "firmware/manifest.json SHA-256 mismatch");
 
   const fwObjInner = asObject(strictJson(decoder.decode(fwManifestBytes)), "Invalid firmware/manifest.json");
-  checkFields(fwObjInner, ["schema", "target", "target_layout_sha256", "components"], ["release", "minimum_recovery_version"]);
+  checkFields(
+    fwObjInner,
+    ["schema", "target", "target_layout_sha256", "components"],
+    ["release", "minimum_recovery_version"],
+  );
   check(fwObjInner.schema === "esp-iris-system-update/0.2", "Unsupported firmware manifest schema");
-  check(typeof fwObjInner.release === "string" && fwObjInner.release.length > 0 && fwObjInner.release.length <= 64, "IDEA release requires firmware release version");
+  check(
+    typeof fwObjInner.release === "string" && fwObjInner.release.length > 0 && fwObjInner.release.length <= 64,
+    "IDEA release requires firmware release version",
+  );
   const release = fwObjInner.release;
   let minimumRecoveryVersion: string | undefined;
   if (fwObjInner.minimum_recovery_version !== undefined) {
-    check(typeof fwObjInner.minimum_recovery_version === "string" && fwObjInner.minimum_recovery_version.length > 0 && fwObjInner.minimum_recovery_version.length <= 64,
-      "Invalid minimum_recovery_version");
+    check(
+      typeof fwObjInner.minimum_recovery_version === "string" &&
+        fwObjInner.minimum_recovery_version.length > 0 &&
+        fwObjInner.minimum_recovery_version.length <= 64,
+      "Invalid minimum_recovery_version",
+    );
     minimumRecoveryVersion = fwObjInner.minimum_recovery_version;
   }
   const targetObj = asObject(fwObjInner.target, "Invalid firmware target");
@@ -252,8 +284,10 @@ export async function inspectIdeaRelease(
   check(chipId === 32 && flashSize % 4096 === 0, "Unsupported IDEA target chip or flash size");
   const targetLayoutSha256 = checkSha256(fwObjInner.target_layout_sha256);
 
-  check(Array.isArray(fwObjInner.components) && fwObjInner.components.length >= 2 && fwObjInner.components.length <= 8,
-    "Incompatible IDEA firmware component count");
+  check(
+    Array.isArray(fwObjInner.components) && fwObjInner.components.length >= 2 && fwObjInner.components.length <= 8,
+    "Incompatible IDEA firmware component count",
+  );
 
   const storedFiles = new Map<string, Uint8Array>();
   let totalBytes = rootBytes.length + fwManifestBytes.length;
@@ -281,8 +315,10 @@ export async function inspectIdeaRelease(
     check(targetOffset % 4096 === 0 && targetOffset + size <= flashSize, "Invalid component flash region");
 
     if (i === 0) {
-      check(kind === "partition_table" && targetOffset === 0x8000 && size === 4096 && expectedHash === targetLayoutSha256,
-        "Component 0 must be the target partition table at 0x8000");
+      check(
+        kind === "partition_table" && targetOffset === 0x8000 && size === 4096 && expectedHash === targetLayoutSha256,
+        "Component 0 must be the target partition table at 0x8000",
+      );
     } else if (kind === "application") {
       appCount++;
       check(appCount === 1 && targetOffset === 0x210000, "IDEA requires one application at 0x210000");
@@ -318,7 +354,10 @@ export async function inspectIdeaRelease(
 
   const sorted = [...components].sort((a, b) => a.targetOffset - b.targetOffset);
   for (let i = 1; i < sorted.length; i++) {
-    check(sorted[i]!.targetOffset >= sorted[i - 1]!.targetOffset + sorted[i - 1]!.size, "Overlapping firmware components");
+    check(
+      sorted[i]!.targetOffset >= sorted[i - 1]!.targetOffset + sorted[i - 1]!.size,
+      "Overlapping firmware components",
+    );
   }
 
   const deviceObj = asObject(rootObj.device, "Missing device presentation section");
@@ -343,7 +382,10 @@ export async function inspectIdeaRelease(
 
     const displaySize = checkPositiveInt(displayRef.size, MAX_DISPLAY_BYTES);
     const displaySha = checkSha256(displayRef.sha256);
-    check(Array.isArray(view.assets) && view.assets.length >= 1 && view.assets.length <= 8, `Invalid ${locale} asset count`);
+    check(
+      Array.isArray(view.assets) && view.assets.length >= 1 && view.assets.length <= 8,
+      `Invalid ${locale} asset count`,
+    );
 
     let localeBytes = displaySize;
     const prefix = `device/${locale}/`;

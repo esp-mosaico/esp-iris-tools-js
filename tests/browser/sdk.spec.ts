@@ -13,45 +13,48 @@ for (const first of ["control", "data"] as const) {
   test(`browser connects ${first} first, enables available functions and transfers files`, async ({ page }) => {
     await page.goto("/?lang=zh-CN");
     await skipSplash(page);
-    await page.evaluate(async ({ url, first }) => {
-      const { MockDevice } = await import(url);
-      const devices =
-        first === "control"
-          ? [new MockDevice("control"), new MockDevice("data")]
-          : [new MockDevice("data"), new MockDevice("control")];
-      let index = 0;
-      const ports = devices.map(device => ({
-        readable: null as ReadableStream<Uint8Array> | null,
-        writable: null as WritableStream<Uint8Array> | null,
-        async open() {
-          this.readable = new ReadableStream({
-            pull: async c => {
-              const b = await device.read();
-              try {
-                if (b) c.enqueue(b);
-                else c.close();
-              } catch {
-                /* cancelled */
-              }
-            },
-            cancel: () => device.close(),
-          });
-          this.writable = new WritableStream({
-            write: b => device.write(b),
-            abort: () => device.close(),
-          });
-        },
-        async setSignals() {},
-        async close() {},
-        getInfo() {
-          return { usbVendorId: 0x303a, usbProductId: 0x4002 };
-        },
-      }));
-      Object.defineProperty(navigator, "serial", {
-        configurable: true,
-        value: { requestPort: async () => ports[index++], getPorts: async () => ports },
-      });
-    }, { url: mockModule, first });
+    await page.evaluate(
+      async ({ url, first }) => {
+        const { MockDevice } = await import(url);
+        const devices =
+          first === "control"
+            ? [new MockDevice("control"), new MockDevice("data")]
+            : [new MockDevice("data"), new MockDevice("control")];
+        let index = 0;
+        const ports = devices.map(device => ({
+          readable: null as ReadableStream<Uint8Array> | null,
+          writable: null as WritableStream<Uint8Array> | null,
+          async open() {
+            this.readable = new ReadableStream({
+              pull: async c => {
+                const b = await device.read();
+                try {
+                  if (b) c.enqueue(b);
+                  else c.close();
+                } catch {
+                  /* cancelled */
+                }
+              },
+              cancel: () => device.close(),
+            });
+            this.writable = new WritableStream({
+              write: b => device.write(b),
+              abort: () => device.close(),
+            });
+          },
+          async setSignals() {},
+          async close() {},
+          getInfo() {
+            return { usbVendorId: 0x303a, usbProductId: 0x4002 };
+          },
+        }));
+        Object.defineProperty(navigator, "serial", {
+          configurable: true,
+          value: { requestPort: async () => ports[index++], getPorts: async () => ports },
+        });
+      },
+      { url: mockModule, first },
+    );
 
     await page.locator("#connect").click();
     await expect(page.locator(first === "control" ? "#control-link" : "#data-link")).toHaveText("已连接");
@@ -112,18 +115,31 @@ test("control CDC data mode unlocks data gates and disables CDC1 connection", as
   await page.evaluate(async url => {
     const { MockDevice } = await import(url);
     const device = new MockDevice("control");
-    device.caps |= (1n << 21n); // CONSOLE_DATA_SWITCH
+    device.caps |= 1n << 21n; // CONSOLE_DATA_SWITCH
     const port = {
       readable: null as ReadableStream<Uint8Array> | null,
       writable: null as WritableStream<Uint8Array> | null,
       async open() {
-        this.readable = new ReadableStream({ pull: async c => { const b = await device.read(); if (b) c.enqueue(b); else c.close(); }, cancel: () => device.close() });
+        this.readable = new ReadableStream({
+          pull: async c => {
+            const b = await device.read();
+            if (b) c.enqueue(b);
+            else c.close();
+          },
+          cancel: () => device.close(),
+        });
         this.writable = new WritableStream({ write: b => device.write(b), abort: () => device.close() });
       },
-      async setSignals() {}, async close() {},
-      getInfo() { return { usbVendorId: 0x303a, usbProductId: 0x4002 }; },
+      async setSignals() {},
+      async close() {},
+      getInfo() {
+        return { usbVendorId: 0x303a, usbProductId: 0x4002 };
+      },
     };
-    Object.defineProperty(navigator, "serial", { configurable: true, value: { requestPort: async () => port, getPorts: async () => [port] } });
+    Object.defineProperty(navigator, "serial", {
+      configurable: true,
+      value: { requestPort: async () => port, getPorts: async () => [port] },
+    });
   }, mockModule);
 
   await page.locator("#connect").click();
@@ -159,17 +175,17 @@ test("permission cancellation leaves the page usable; irisfw preflight runs in b
   await expect(page.locator("#connect")).toBeEnabled();
 
   await page.locator("#tab-firmware").click();
-  await page.locator("#firmware-file").setInputFiles(
-    fileURLToPath(new URL("../fixtures/python-unsigned.irisfw", import.meta.url)),
-  );
+  await page
+    .locator("#firmware-file")
+    .setInputFiles(fileURLToPath(new URL("../fixtures/python-unsigned.irisfw", import.meta.url)));
   await expect(page.locator("#firmware-summary")).toContainText("清单 SHA-256");
   await expect(page.locator("#firmware-summary")).toContainText("无签名");
   await expect(page.locator("#install")).toBeDisabled();
   await expect(page.locator("#install-hint")).toHaveText("连接设备后即可安装");
 
-  await page.locator("#public-key").setInputFiles(
-    fileURLToPath(new URL("../fixtures/python-public.pem", import.meta.url)),
-  );
+  await page
+    .locator("#public-key")
+    .setInputFiles(fileURLToPath(new URL("../fixtures/python-public.pem", import.meta.url)));
   await expect(page.locator("#firmware-summary")).toContainText("该更新包没有签名");
 });
 

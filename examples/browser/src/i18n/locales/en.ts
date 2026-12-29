@@ -53,8 +53,10 @@ export const en = {
     usbCancelled: "No USB device selected.",
     unsupported:
       "This workbench needs a desktop browser with WebUSB or Web Serial support, opened over HTTPS or localhost.",
-    webusbHint: "Use Chrome or Edge over HTTPS or localhost. If device access is denied, allow USB access in the browser prompt and check your Linux udev permissions.",
-    linuxUdev: 'For Linux access, add `SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="303a", ATTR{idProduct}=="4002", TAG+="uaccess"` to `/etc/udev/rules.d/70-esp-iris.rules`, then reload udev rules and reconnect.',
+    webusbHint:
+      "Use Chrome or Edge over HTTPS or localhost. If device access is denied, allow USB access in the browser prompt and check your Linux udev permissions.",
+    linuxUdev:
+      'For Linux access, add `SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="303a", ATTR{idProduct}=="4002", TAG+="uaccess"` to `/etc/udev/rules.d/70-esp-iris.rules`, then reload udev rules and reconnect.',
   },
   connection: {
     transport: "USB connection method",
@@ -76,7 +78,8 @@ export const en = {
     connectedBothNotice: "Both Control and Data ports are connected.",
     connectedDataNotice:
       "Data port connected. Files, firmware updates, and media are ready. Connect the Control port for text console commands.",
-    connectedUsbDataNotice: "USB device connected. Files, firmware updates, media, and device logs are ready. Text commands require Web Serial.",
+    connectedUsbDataNotice:
+      "USB device connected. Files, firmware updates, media, and device logs are ready. Text commands require Web Serial.",
     connectedControlNotice:
       "Control port connected. Console, RPC, and screenshots are ready. Connect the Data port for files, firmware updates, and live media.",
     reconnectedNotice: "Device reconnected.",
@@ -110,19 +113,16 @@ export const en = {
     needConnectionTitle: "No device connected",
     needConnectionBody:
       "Connect an ESP-Iris 0.3 device via USB to use this module. The workbench automatically identifies Control and Data ports.",
-    needConnectionUsbBody:
-      "Connect an ESP-Iris 0.3 device via WebUSB to use this module.",
+    needConnectionUsbBody: "Connect an ESP-Iris 0.3 device via WebUSB to use this module.",
     needDataTitle: "Data port required",
     needDataBody:
       "This feature transfers binary data over the Data link. Select the other serial port of the same device to continue.",
-    needDataUnsupportedBody:
-      "The connected firmware does not advertise a Data port, so this feature is unavailable.",
+    needDataUnsupportedBody: "The connected firmware does not advertise a Data port, so this feature is unavailable.",
     needControlTitle: "Control port required",
     needControlBody:
       "Interactive text console commands require the Control link. Select the other serial port of the same device to continue.",
     needCapabilityTitle: "Feature not supported by firmware",
-    needCapabilityBody:
-      "The connected device firmware does not advertise the required capability ({{capability}}).",
+    needCapabilityBody: "The connected device firmware does not advertise the required capability ({{capability}}).",
   },
   overview: {
     usbHeroLead: "Connect the board with a USB data cable to view logs, manage files and update firmware.",
@@ -130,7 +130,8 @@ export const en = {
     usbStep1Body: "Click Connect USB Device and select your board in the browser.",
     usbStep2Title: "Install firmware",
     usbStep2Body: "Open Firmware Update, check the target device and firmware details, then confirm installation.",
-    usbHint: "If older firmware does not appear in the picker, switch to Web Serial. Close any other client using the data session.",
+    usbHint:
+      "If older firmware does not appear in the picker, switch to Web Serial. Close any other client using the data session.",
     heroBadge: "Zero-Install USB Workbench",
     heroTitle: "Connect your ESP-Iris device in the browser",
     heroLead:
@@ -155,8 +156,7 @@ export const en = {
   },
   screen: {
     title: "Screen & Audio",
-    subtitle:
-      "Screenshots work over any supported link; continuous mirroring and audio require the Data port.",
+    subtitle: "Screenshots work over any supported link; continuous mirroring and audio require the Data port.",
     screenshot: "Screenshot",
     startMirror: "Start Live Mirror",
     stopMirror: "Stop Live Mirror",
@@ -192,13 +192,19 @@ export const en = {
     placeholderBinary: "Exit binary data mode to send text commands",
     enterDataMode: "Enter binary data mode",
     exitDataMode: "Return to text console",
-    wireMode: { console: "Text console mode", "entering-data": "Switching to binary data mode…", binary: "Binary data mode", "exiting-data": "Returning to text console…" },
+    wireMode: {
+      console: "Text console mode",
+      "entering-data": "Switching to binary data mode…",
+      binary: "Binary data mode",
+      "exiting-data": "Returning to text console…",
+    },
     emptyLogs: "Waiting for device output…",
     logsCopied: "Console logs copied to clipboard.",
   },
   files: {
     title: "Files",
-    subtitle: "Browse logical volumes on the device with upload, drag-and-drop, download, rename, and directory management.",
+    subtitle:
+      "Browse logical volumes on the device with upload, drag-and-drop, download, rename, and directory management.",
     volume: "Volume",
     mkdir: "New Folder",
     upload: "Upload File",
@@ -307,9 +313,11 @@ export const en = {
     methodNandDesc:
       "Stage the bundle to NAND, then install and verify it. This does not add it to My Ideas. Requires Vibe Mode and an unsigned bundle.",
     methodIdeasTitle: "Save to Vibe Mode Ideas",
-    methodIdeasDesc: "Save the bundle to My Ideas for later use. Does not write application flash unless selected below.",
+    methodIdeasDesc:
+      "Save the bundle to My Ideas for later use. Does not write application flash unless selected below.",
     methodIdeaReleaseTitle: "Import Signed IDEA Release",
-    methodIdeaReleaseDesc: "Stage firmware and bilingual display assets to NAND, verify the P-384 signature on the device, and save as a 6-digit IDEA.",
+    methodIdeaReleaseDesc:
+      "Stage firmware and bilingual display assets to NAND, verify the P-384 signature on the device, and save as a 6-digit IDEA.",
     ideaInstallNor: "Also install to NOR Flash after saving (replaces the current application)",
     resultIdeasNotice: "Saved to My Ideas",
     resultIdeasBody: "The Idea is saved in My Ideas. The current application was not changed.",
@@ -319,8 +327,7 @@ export const en = {
     resultIdeaReleaseBody: "IDEA {{code}} is verified and saved in My Ideas. The current application was not changed.",
     resultIdeaReleaseNorBody: "IDEA {{code}} is verified, saved in My Ideas, and installed to NOR Flash.",
     methodRecoveryTitle: "Flash via Recovery",
-    methodRecoveryDesc:
-      "Reboot into Recovery, write the image, then reboot back into the application and verify.",
+    methodRecoveryDesc: "Reboot into Recovery, write the image, then reboot back into the application and verify.",
     methodAppTitle: "Direct In-App OTA",
     methodAppDesc:
       "Write to the standby OTA partition from the running application. Suitable for firmware without Recovery.",
@@ -332,8 +339,10 @@ export const en = {
     hintIdeaRelease: "Keep USB connected while the signed IDEA release is staged and verified.",
     confirmIdeaBody: "Package: {{file}}\n\nSave to My Ideas without changing the current application?",
     confirmIdeaNorBody: "Package: {{file}}\n\nSave to My Ideas and replace the current NOR application?",
-    confirmIdeaReleaseBody: "Package: {{file}}\nIDEA Code: {{code}}\n\nImport to My Ideas without changing the current application?",
-    confirmIdeaReleaseNorBody: "Package: {{file}}\nIDEA Code: {{code}}\n\nImport to My Ideas and replace the current NOR application?",
+    confirmIdeaReleaseBody:
+      "Package: {{file}}\nIDEA Code: {{code}}\n\nImport to My Ideas without changing the current application?",
+    confirmIdeaReleaseNorBody:
+      "Package: {{file}}\nIDEA Code: {{code}}\n\nImport to My Ideas and replace the current NOR application?",
     blockerNandSigned: "NAND staging only supports unsigned bundles",
     blockerNandMosaico: "NAND staging is only available on Mosaico devices",
     blockerNandRole: "NAND staging requires Vibe Mode / Recovery",
@@ -350,8 +359,7 @@ export const en = {
       "Package: {{file}}\nMethod: {{method}}\n\nThe device will reboot during installation. Keep the USB cable connected.",
     installing: "Installing firmware…",
     resultSuccessTitle: "Installation verified",
-    resultSuccessBody:
-      "Device rebooted into {{project}} {{version}}. Firmware identity and health checks passed.",
+    resultSuccessBody: "Device rebooted into {{project}} {{version}}. Firmware identity and health checks passed.",
     resultSuccessNotice: "Firmware installed and verified.",
     resultDetails: "View verification evidence",
     resultFailedTitle: "Installation did not complete",
@@ -444,11 +452,9 @@ export const en = {
   },
   irisCodes: {
     UNSUPPORTED: "Web Serial is not supported in this browser.",
-    PORT_OPEN:
-      "Could not open serial port. Close other tools using it (such as idf.py monitor or Python Gateway).",
+    PORT_OPEN: "Could not open serial port. Close other tools using it (such as idf.py monitor or Python Gateway).",
     PORT_CLOSED: "Serial port is closed.",
-    TIMEOUT:
-      "Device did not respond in time. If the device exposes two serial ports, try the other port.",
+    TIMEOUT: "Device did not respond in time. If the device exposes two serial ports, try the other port.",
     DISCONNECTED: "Device disconnected.",
     DATA_UNAVAILABLE: "This action requires the Data port to be connected.",
     CONTROL_UNAVAILABLE: "Text console requires the Control port to be connected.",
@@ -461,7 +467,8 @@ export const en = {
   },
   irisCodesUsb: {
     UNSUPPORTED: "WebUSB requires a supported browser over HTTPS or localhost.",
-    PORT_OPEN: "Unable to open USB device. Check browser permission, Linux udev rules, or close other tools using the data session.",
+    PORT_OPEN:
+      "Unable to open USB device. Check browser permission, Linux udev rules, or close other tools using the data session.",
     SELECTION_REQUIRED: "USB device re-selection is required.",
   },
   deviceErrors: {

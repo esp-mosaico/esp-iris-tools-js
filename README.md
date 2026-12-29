@@ -74,12 +74,12 @@ By default, `signals: "cdc"` asserts `DTR=true` and `RTS=false` without running 
 
 Control and data ports can be connected in any order; pairing validates device ID, boot ID, distinct session IDs, and the shared owner token. One `IrisClient` manages one device; create separate clients for multiple devices.
 
-| Feature | Required Link |
-| --- | --- |
+| Feature                                                                                    | Required Link                                        |
+| ------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
 | Status, PING, RPC, jobs, clock sync, restart, crash, inventory, OTA / System Update status | Any link advertising the capability; prefers control |
-| Text console read/write | `control` |
-| Files, OTA, System Update, continuous media | `data` (or switchable CDC0) |
-| Screenshot | Any link with `SCREEN`; prefers `data` by default |
+| Text console read/write                                                                    | `control`                                            |
+| Files, OTA, System Update, continuous media                                                | `data` (or switchable CDC0)                          |
+| Screenshot                                                                                 | Any link with `SCREEN`; prefers `data` by default    |
 
 A full `.irisfw` installation and post-reboot acceptance can run over a `data`-only link (including WebUSB), provided the running firmware and Recovery advertise the required capabilities. Requests pick their link before sending and never replay across links after failure, throwing a clear error if the required link or capability is missing. Use `device.supports(capability, "any" | "control" | "data")` to check online capabilities, `device.session("any")` to acquire an active session, or `device.session("control" | "data")` for an explicit role.
 
@@ -232,9 +232,11 @@ const png = await imageToPng(snapshot);
 const player = new MediaAudioPlayer({ maxBufferedSeconds: 0.5 });
 await player.start();
 try {
-  for await (const chunk of device.media.mirror(Channel.AUDIO,
+  for await (const chunk of device.media.mirror(
+    Channel.AUDIO,
     { width: 16000, height: 1, stride: 2, format: MediaFormat.PCM_S16LE },
-    { signal: abort.signal })) {
+    { signal: abort.signal },
+  )) {
     await player.write(chunk, abort.signal);
   }
 } finally {
@@ -250,16 +252,16 @@ Audio descriptors map `width` to sample rate, `height` to channel count, and `st
 
 ## Other Services
 
-| API | Capability |
-| --- | --- |
-| `device.control.job(id, { cancel })` | Query or cancel a device job |
-| `device.control.taskMemory()` | FreeRTOS task stack high-water marks |
-| `device.control.syncClock()` | One-shot monotonic clock offset/RTT estimate (no background polling) |
-| `device.control.restart()` | Request a scheduled device restart |
-| `device.media.screenshot()` | Read a screenshot with full CRC32 verification |
-| `device.media.mirror(channel, description, options)` / `.frames(...)` | Credit-based media chunk / assembled frame streams |
-| `device.ota.transfer(image)` / `OtaWorkflow.install(image)` | Single-app image transfer / full post-reboot verification |
-| `device.crash.metadata()` / `device.crash.read()` | Crash metadata and chunked core dump retrieval |
+| API                                                                   | Capability                                                           |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `device.control.job(id, { cancel })`                                  | Query or cancel a device job                                         |
+| `device.control.taskMemory()`                                         | FreeRTOS task stack high-water marks                                 |
+| `device.control.syncClock()`                                          | One-shot monotonic clock offset/RTT estimate (no background polling) |
+| `device.control.restart()`                                            | Request a scheduled device restart                                   |
+| `device.media.screenshot()`                                           | Read a screenshot with full CRC32 verification                       |
+| `device.media.mirror(channel, description, options)` / `.frames(...)` | Credit-based media chunk / assembled frame streams                   |
+| `device.ota.transfer(image)` / `OtaWorkflow.install(image)`           | Single-app image transfer / full post-reboot verification            |
+| `device.crash.metadata()` / `device.crash.read()`                     | Crash metadata and chunked core dump retrieval                       |
 
 Breaking out of a media async iterator stops the stream automatically; pass an `AbortSignal` to abort immediately while waiting for data. Core dump symbolication/decoding, historical log databases, and Gateway HTTP/audit servers are outside the scope of this browser SDK.
 
@@ -279,15 +281,15 @@ Events are emitted synchronously; keep listeners lightweight. Raw console bytes 
 
 ## Architecture & Dependencies
 
-| Layer | Module | Responsibility |
-| --- | --- | --- |
-| L1 | `transport` | WebUSB, Web Serial, and byte-stream lifecycle |
-| L2 | `protocol` | Framing, COBS, CRC32, TLV, console record codec |
-| L3 | `session` | Handshake, owner binding, sequencing, request matching, flow control |
-| L4 | `services` | RPC, FILE, OTA, System Update, media, crash protocols |
-| L5 | `device`, `client` | WebUSB data link, dual-CDC pairing, capability routing, reconnect |
-| L6 | `workflows`, `extensions/mosaico` | Cross-boot acceptance and Mosaico / Vibe Mode flows |
-| L7 | `examples/browser`, consumer apps | User authorization, UI presentation, and workflows |
+| Layer | Module                            | Responsibility                                                       |
+| ----- | --------------------------------- | -------------------------------------------------------------------- |
+| L1    | `transport`                       | WebUSB, Web Serial, and byte-stream lifecycle                        |
+| L2    | `protocol`                        | Framing, COBS, CRC32, TLV, console record codec                      |
+| L3    | `session`                         | Handshake, owner binding, sequencing, request matching, flow control |
+| L4    | `services`                        | RPC, FILE, OTA, System Update, media, crash protocols                |
+| L5    | `device`, `client`                | WebUSB data link, dual-CDC pairing, capability routing, reconnect    |
+| L6    | `workflows`, `extensions/mosaico` | Cross-boot acceptance and Mosaico / Vibe Mode flows                  |
+| L7    | `examples/browser`, consumer apps | User authorization, UI presentation, and workflows                   |
 
 Runtime dependencies are `fflate` and `@noble/hashes` (`fflate` is only imported by the `/bundle` entry point). WebUSB, Web Serial, Streams, Web Crypto, Canvas, Web Audio, and WebCodecs use native browser APIs with zero Node polyfills. Five ESM entry points are published: `esp-iris-tools`, `esp-iris-tools/protocol`, `esp-iris-tools/bundle`, `esp-iris-tools/mosaico`, and `esp-iris-tools/media`.
 

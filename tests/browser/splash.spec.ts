@@ -31,9 +31,7 @@ test("startup splash displays top-right skip button and skips immediately", asyn
   await expect(page.locator("#connect")).toBeEnabled();
 });
 
-test("startup splash completes ~5s animation, stays open without auto-exit, and enters on click", async ({
-  page,
-}) => {
+test("startup splash completes ~5s animation, stays open without auto-exit, and enters on click", async ({ page }) => {
   await page.goto("/?lang=zh-CN");
 
   const splash = page.locator("#splash-screen");

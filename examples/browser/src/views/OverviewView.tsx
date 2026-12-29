@@ -1,19 +1,7 @@
-import {
-  AlertTriangle,
-  DownloadCloud,
-  PlugZap,
-  RefreshCw,
-  Usb,
-} from "lucide-preact";
+import { AlertTriangle, DownloadCloud, PlugZap, RefreshCw, Usb } from "lucide-preact";
 import { Capability } from "esp-iris-tools";
 import { useI18n } from "../i18n";
-import {
-  firmwareModeLabel,
-  formatBytes,
-  formatUptime,
-  lifecycleLabel,
-  toJson,
-} from "../lib/format";
+import { firmwareModeLabel, formatBytes, formatUptime, lifecycleLabel, toJson } from "../lib/format";
 import {
   connectSelectedPort,
   deviceSnapshot,
@@ -57,26 +45,28 @@ export function OverviewView() {
           </div>
 
           <div class="flex flex-wrap items-center gap-3 pt-1">
-            <label class="sr-only" for="transport-mode">{t("connection.transport")}</label>
-            <select id="transport-mode" class="h-10 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-sm text-[var(--text)]" value={transportMode.value} disabled={busy || !!info} onChange={event => setTransportMode((event.currentTarget as HTMLSelectElement).value as "webusb" | "webserial")}>
-              <option value="webusb">WebUSB</option>
-              <option value="webserial" disabled={!isWebSerialSupported.value}>Web Serial</option>
-            </select>
-            <Button
-              id="connect"
-              variant="primary"
-              size="lg"
-              disabled={busy}
-              onClick={connectSelectedPort}
+            <label class="sr-only" for="transport-mode">
+              {t("connection.transport")}
+            </label>
+            <select
+              id="transport-mode"
+              class="h-10 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-sm text-[var(--text)]"
+              value={transportMode.value}
+              disabled={busy || !!info}
+              onChange={event =>
+                setTransportMode((event.currentTarget as HTMLSelectElement).value as "webusb" | "webserial")
+              }
             >
+              <option value="webusb">WebUSB</option>
+              <option value="webserial" disabled={!isWebSerialSupported.value}>
+                Web Serial
+              </option>
+            </select>
+            <Button id="connect" variant="primary" size="lg" disabled={busy} onClick={connectSelectedPort}>
               <Usb class="w-4 h-4" />
               {t(usesWebUsb.value ? "connection.connectAny" : "common.connect")}
             </Button>
-            <Button
-              variant="secondary"
-              size="lg"
-              onClick={() => selectTab("firmware")}
-            >
+            <Button variant="secondary" size="lg" onClick={() => selectTab("firmware")}>
               <DownloadCloud class="w-4 h-4" />
               {t("common.offlineCheckFirmware")}
             </Button>
@@ -118,17 +108,15 @@ export function OverviewView() {
   const hasLifecycle = getDeviceStatusFieldPresence(currentStatus, StatusTags.LIFECYCLE_STATE);
 
   const internalRatio =
-    currentStatus && hasInternal
-      ? calcUsedRatio(currentStatus.freeInternal, currentStatus.totalInternal)
-      : null;
+    currentStatus && hasInternal ? calcUsedRatio(currentStatus.freeInternal, currentStatus.totalInternal) : null;
   const spiramRatio =
-    currentStatus && hasSpiram
-      ? calcUsedRatio(currentStatus.freeSpiram, currentStatus.totalSpiram)
-      : null;
+    currentStatus && hasSpiram ? calcUsedRatio(currentStatus.freeSpiram, currentStatus.totalSpiram) : null;
 
   const showAddOtherLink = !usesWebUsb.value && online && !(control && data) && (data || info.dataAvailable);
-  const switchableCdc0 = !usesWebUsb.value && control && !data && device.supports(Capability.CONSOLE_DATA_SWITCH, "control");
-  const binaryMode = device.wireMode === "binary" || device.wireMode === "entering-data" || device.wireMode === "exiting-data";
+  const switchableCdc0 =
+    !usesWebUsb.value && control && !data && device.supports(Capability.CONSOLE_DATA_SWITCH, "control");
+  const binaryMode =
+    device.wireMode === "binary" || device.wireMode === "entering-data" || device.wireMode === "exiting-data";
   const showControlOnly = control && !dataAvailable;
   const canRefresh = !busy && online && supports(Capability.STATUS);
 
@@ -143,9 +131,7 @@ export function OverviewView() {
           <div class="flex items-start gap-2.5">
             <AlertTriangle class="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <div>
-              <div class="text-sm font-medium text-[var(--text)]">
-                {t("connection.offlineBannerTitle")}
-              </div>
+              <div class="text-sm font-medium text-[var(--text)]">{t("connection.offlineBannerTitle")}</div>
               <p class="text-[13px] text-[var(--text-secondary)] mt-0.5">
                 {t(usesWebUsb.value ? "connection.offlineBannerUsbBody" : "connection.offlineBannerBody")}
               </p>
@@ -181,9 +167,7 @@ export function OverviewView() {
         </div>
       )}
 
-      {showControlOnly && (
-        <p class="text-[13px] text-[var(--text-muted)]">{t("connection.controlOnlyHint")}</p>
-      )}
+      {showControlOnly && <p class="text-[13px] text-[var(--text-muted)]">{t("connection.controlOnlyHint")}</p>}
 
       {/* Device telemetry header */}
       <div class="flex flex-wrap items-end justify-between gap-3">
@@ -202,12 +186,7 @@ export function OverviewView() {
               .join(" · ")}
           </p>
         </div>
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={!canRefresh}
-          onClick={refreshDeviceStatus}
-        >
+        <Button variant="secondary" size="sm" disabled={!canRefresh} onClick={refreshDeviceStatus}>
           <RefreshCw class="w-3.5 h-3.5" />
           {t("common.refresh")}
         </Button>
@@ -218,9 +197,7 @@ export function OverviewView() {
         <div class="p-4 flex flex-col gap-1.5">
           <dt class="text-xs text-[var(--text-muted)]">{t("overview.uptime")}</dt>
           <dd id="metric-uptime" class="text-lg font-semibold font-mono tabular-nums text-[var(--text)]">
-            {currentStatus && hasUptime
-              ? formatUptime(currentStatus.uptimeUs, t)
-              : t("common.dash")}
+            {currentStatus && hasUptime ? formatUptime(currentStatus.uptimeUs, t) : t("common.dash")}
           </dd>
         </div>
 
@@ -238,10 +215,7 @@ export function OverviewView() {
           </dd>
           {internalRatio !== null && (
             <div class="h-1 rounded-full bg-[var(--surface-muted)] overflow-hidden">
-              <div
-                class="h-full bg-[var(--accent)]"
-                style={{ width: `${internalRatio}%` }}
-              />
+              <div class="h-full bg-[var(--accent)]" style={{ width: `${internalRatio}%` }} />
             </div>
           )}
         </div>
@@ -260,10 +234,7 @@ export function OverviewView() {
           </dd>
           {spiramRatio !== null && (
             <div class="h-1 rounded-full bg-[var(--surface-muted)] overflow-hidden">
-              <div
-                class="h-full bg-[var(--accent)]"
-                style={{ width: `${spiramRatio}%` }}
-              />
+              <div class="h-full bg-[var(--accent)]" style={{ width: `${spiramRatio}%` }} />
             </div>
           )}
         </div>
@@ -271,9 +242,7 @@ export function OverviewView() {
         <div class="p-4 flex flex-col gap-1.5">
           <dt class="text-xs text-[var(--text-muted)]">{t("overview.lifecycle")}</dt>
           <dd id="metric-lifecycle" class="text-lg font-semibold text-[var(--text)]">
-            {currentStatus && hasLifecycle
-              ? lifecycleLabel(currentStatus.lifecycleState, t)
-              : t("common.dash")}
+            {currentStatus && hasLifecycle ? lifecycleLabel(currentStatus.lifecycleState, t) : t("common.dash")}
           </dd>
         </div>
       </dl>
@@ -281,9 +250,7 @@ export function OverviewView() {
       {/* Capabilities & raw handshake */}
       <div class="border-t border-[var(--border)] pt-5 flex flex-col gap-4">
         <div class="space-y-2.5">
-          <h3 class="text-xs font-medium text-[var(--text-muted)]">
-            {t("overview.capabilitiesTitle")}
-          </h3>
+          <h3 class="text-xs font-medium text-[var(--text-muted)]">{t("overview.capabilitiesTitle")}</h3>
           {capabilities.length > 0 ? (
             <div class="flex flex-wrap gap-1.5">
               {capabilities.map(cap => (

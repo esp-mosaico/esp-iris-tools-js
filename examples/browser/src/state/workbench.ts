@@ -12,15 +12,9 @@ import {
   type IrisDevice,
   type PortSelectionRequest,
   type DeviceSelectionRequest,
-  type SerialPortLike,
   type SessionRoute,
 } from "esp-iris-tools";
-import {
-  inspectFirmware,
-  inspectIrisFw,
-  type FirmwareImage,
-  type IrisFwBundle,
-} from "esp-iris-tools/bundle";
+import { inspectFirmware, inspectIrisFw, type FirmwareImage, type IrisFwBundle } from "esp-iris-tools/bundle";
 import {
   inspectIdeaRelease,
   isIdeaBundleCompatible,
@@ -28,19 +22,10 @@ import {
   type IdeaReleasePackage,
 } from "esp-iris-tools/mosaico";
 import { hex, unhex } from "esp-iris-tools/protocol";
-import {
-  drawImageFrame,
-  MediaAudioPlayer,
-  MediaFormat,
-  type ImageFrame,
-} from "esp-iris-tools/media";
+import { drawImageFrame, MediaAudioPlayer, MediaFormat, type ImageFrame } from "esp-iris-tools/media";
 import { t, type TranslateFn } from "../i18n";
 import { describeError, formatBytes, formatClock, stageLabel } from "../lib/format";
-import {
-  parseIdeaReleaseFiles,
-  parseIdeaReleaseKeys,
-  parseIdeaReleaseZip,
-} from "../lib/idea-release";
+import { parseIdeaReleaseFiles, parseIdeaReleaseKeys, parseIdeaReleaseZip } from "../lib/idea-release";
 
 export type NavTab = "overview" | "screen" | "console" | "files" | "firmware" | "advanced";
 export type DeviceStatus = Awaited<ReturnType<IrisDevice["control"]["status"]>>;
@@ -210,9 +195,10 @@ export const rpcHistory = signal<RpcHistoryItem[]>([]);
 export const isBusy = computed(() => operation.value !== null);
 
 export const isTransportSupported = computed(
-  () => typeof navigator !== "undefined" && window.isSecureContext && (transportMode.value === "webusb"
-    ? !!(navigator as Navigator & { usb?: unknown }).usb
-    : "serial" in navigator),
+  () =>
+    typeof navigator !== "undefined" &&
+    window.isSecureContext &&
+    (transportMode.value === "webusb" ? !!(navigator as Navigator & { usb?: unknown }).usb : "serial" in navigator),
 );
 export const transportMode = signal<"webusb" | "webserial">("webusb");
 export const usesWebUsb = computed(() => transportMode.value === "webusb");
@@ -264,7 +250,8 @@ function appendLog(text: string) {
 }
 
 function createClient(): IrisClient {
-  const current = new IrisClient({ transport: transportMode.value,
+  const current = new IrisClient({
+    transport: transportMode.value,
     onDeviceSelection: request => requestReselection(request, () => client.requestDevice()),
     onPortSelection: request => requestReselection(request, () => client.requestPort()),
   });
@@ -274,7 +261,10 @@ function createClient(): IrisClient {
   });
   current.device.on("frame", frame => {
     if (client !== current || frame.channel !== Channel.LOG || frame.type !== 1 || frame.payload.length < 16) return;
-    const length = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength).getUint16(14, true);
+    const length = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength).getUint16(
+      14,
+      true,
+    );
     if (length > frame.payload.length - 16) return;
     appendLog(decoder.decode(frame.payload.subarray(16, 16 + length), { stream: true }));
   });
@@ -295,10 +285,7 @@ client = createClient();
 
 // ---- Toasts, modals, and operation lock ---------------------------------------------------
 
-export function pushToast(
-  resolveText: (translate: TranslateFn) => string,
-  tone: "info" | "warn" | "error" = "info",
-) {
+export function pushToast(resolveText: (translate: TranslateFn) => string, tone: "info" | "warn" | "error" = "info") {
   const id = toastSeq++;
   toasts.value = [...toasts.value.slice(-3), { id, tone, resolveText }];
   if (tone === "info") {
@@ -311,11 +298,12 @@ export function pushErrorToast(error: unknown) {
     pushToast(translate => translate("support.usbCancelled"));
     return;
   }
-  if (usesWebUsb.value && error instanceof IrisError &&
-      (error.code === "PORT_OPEN" || error.code === "UNSUPPORTED")) {
+  if (usesWebUsb.value && error instanceof IrisError && (error.code === "PORT_OPEN" || error.code === "UNSUPPORTED")) {
     const linux = error.code === "PORT_OPEN" && /Linux/i.test(navigator.userAgent);
-    pushToast(translate => translate("support.webusbHint") +
-      (linux ? " " + translate("support.linuxUdev") : ""), "error");
+    pushToast(
+      translate => translate("support.webusbHint") + (linux ? " " + translate("support.linuxUdev") : ""),
+      "error",
+    );
     return;
   }
   const tone = describeError(error, t, transportMode.value).tone;
@@ -374,11 +362,7 @@ export function cancelOperation() {
   activeController?.abort();
 }
 
-function setProgress(
-  resolveLabel: (translate: TranslateFn) => string,
-  bytes?: number,
-  total?: number,
-) {
+function setProgress(resolveLabel: (translate: TranslateFn) => string, bytes?: number, total?: number) {
   if (!activeController || !operation.value) return;
   operation.value = {
     ...operation.value,
@@ -434,10 +418,15 @@ export function connectSelectedPort() {
   if (mode === "webusb") {
     const selection = client.requestDevice();
     selection.catch(() => {});
-    void runOperation(translate => translate("connection.connecting"), async signal => {
-      await client.connectUSB(await selection, signal);
-      return finishConnect(signal);
-    }).then(ok => { if (ok) loadFilesIfVisible(); });
+    void runOperation(
+      translate => translate("connection.connecting"),
+      async signal => {
+        await client.connectUSB(await selection, signal);
+        return finishConnect(signal);
+      },
+    ).then(ok => {
+      if (ok) loadFilesIfVisible();
+    });
     return;
   }
   const selection = client.requestPort();
@@ -458,11 +447,14 @@ async function finishConnect(signal: AbortSignal) {
   await refreshDeviceStatusInternal(signal);
   const hasCtrl = client.device.hasLink("control");
   const hasData = client.device.hasLink("data");
-  return (translate: TranslateFn) => hasCtrl && hasData
-    ? translate("connection.connectedBothNotice")
-    : hasData
-      ? translate(transportMode.value === "webusb" ? "connection.connectedUsbDataNotice" : "connection.connectedDataNotice")
-      : translate("connection.connectedControlNotice");
+  return (translate: TranslateFn) =>
+    hasCtrl && hasData
+      ? translate("connection.connectedBothNotice")
+      : hasData
+        ? translate(
+            transportMode.value === "webusb" ? "connection.connectedUsbDataNotice" : "connection.connectedDataNotice",
+          )
+        : translate("connection.connectedControlNotice");
 }
 
 export function reconnectDevice() {
@@ -480,10 +472,7 @@ export function reconnectDevice() {
 }
 
 export function refreshDeviceStatus() {
-  void runOperation(
-    translate => translate("connection.refreshingStatus"),
-    refreshDeviceStatusInternal,
-  );
+  void runOperation(translate => translate("connection.refreshingStatus"), refreshDeviceStatusInternal);
 }
 
 export async function disconnectDevice() {
@@ -519,7 +508,10 @@ export async function disconnectDevice() {
   pushToast(translate => translate("connection.disconnectedNotice"), "info");
 }
 
-function requestReselection<T>(request: PortSelectionRequest | DeviceSelectionRequest, pick: () => Promise<T>): Promise<T> {
+function requestReselection<T>(
+  request: PortSelectionRequest | DeviceSelectionRequest,
+  pick: () => Promise<T>,
+): Promise<T> {
   return new Promise((resolve, reject) => {
     let settled = false;
     const cleanup = () => {
@@ -640,11 +632,7 @@ export function toggleScreenMirror() {
   mediaStatus.value = { kind: "starting" };
   videoTask = (async () => {
     try {
-      for await (const frame of client.device.media.frames(
-        Channel.SCREEN,
-        {},
-        { signal: abort.signal },
-      )) {
+      for await (const frame of client.device.media.frames(Channel.SCREEN, {}, { signal: abort.signal })) {
         await renderFrame(frame);
         mediaStatus.value = {
           kind: "mirror",
@@ -791,9 +779,7 @@ async function loadDirectoryInternal(signal: AbortSignal) {
       break;
     }
   }
-  entries.sort((a, b) =>
-    a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "directory" ? -1 : 1,
-  );
+  entries.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "directory" ? -1 : 1));
   filesState.value = {
     ...filesState.value,
     entries,
@@ -802,11 +788,7 @@ async function loadDirectoryInternal(signal: AbortSignal) {
 }
 
 export function loadFilesIfVisible() {
-  if (
-    activeTab.value !== "files" ||
-    !filesState.value.stale ||
-    !client.device.canUseData(Capability.FILE)
-  ) {
+  if (activeTab.value !== "files" || !filesState.value.stale || !client.device.canUseData(Capability.FILE)) {
     return;
   }
   void runOperation(
@@ -920,8 +902,7 @@ export async function uploadDeviceFile(file: File) {
           ),
       });
       await loadDirectoryInternal(signal);
-      return translate =>
-        translate("files.uploaded", { path, size: formatBytes(file.size) });
+      return translate => translate("files.uploaded", { path, size: formatBytes(file.size) });
     },
     { cancellable: true },
   );
@@ -947,8 +928,7 @@ export function downloadDeviceFile(entry: FileEntry) {
       }
       const blob = new Blob(parts);
       saveBlob(blob, entry.name);
-      return translate =>
-        translate("files.downloaded", { name: entry.name, size: formatBytes(blob.size) });
+      return translate => translate("files.downloaded", { name: entry.name, size: formatBytes(blob.size) });
     },
     { cancellable: true },
   );
@@ -986,10 +966,7 @@ export async function deleteDeviceEntry(entry: FileEntry) {
   const path = joinPath(state.dir, entry.name);
   const confirmed = await confirmDialog({
     title: t("files.deleteTitle"),
-    message:
-      entry.kind === "directory"
-        ? t("files.deleteDirBody", { path })
-        : t("files.deleteFileBody", { path }),
+    message: entry.kind === "directory" ? t("files.deleteDirBody", { path }) : t("files.deleteFileBody", { path }),
     confirmLabel: t("common.delete"),
     tone: "danger",
   });
@@ -1027,23 +1004,18 @@ export function getInstallMethodBlocker(
     if (!d.supports(Capability.RPC)) return translate("firmware.blockerNoRpc");
   } else if ((method === "nand" || method === "ideas") && prepared.kind === "bundle") {
     if (prepared.bundle.signatureVerified) return translate("firmware.blockerNandSigned");
-    if (method === "ideas" && !isIdeaBundleCompatible(prepared.bundle))
-      return translate("firmware.blockerIdeaBundle");
+    if (method === "ideas" && !isIdeaBundleCompatible(prepared.bundle)) return translate("firmware.blockerIdeaBundle");
     if (d.info && !isMosaico) return translate("firmware.blockerNandMosaico");
     if (d.connected && d.info?.firmwareRole !== 2) return translate("firmware.blockerNandRole");
     if (!d.canUseData(Capability.FILE)) {
       return translate("firmware.blockerNoFileService");
     }
   } else if (d.canUseData()) {
-    const enterRecovery =
-      d.info?.firmwareRole !== 2 && (prepared.kind === "bundle" || method === "recovery");
+    const enterRecovery = d.info?.firmwareRole !== 2 && (prepared.kind === "bundle" || method === "recovery");
     if (enterRecovery && !d.supports(Capability.RPC)) {
       return translate("firmware.blockerNoRpc");
     }
-    if (
-      !enterRecovery &&
-      !d.canUseData(prepared.kind === "bundle" ? Capability.SYSTEM_UPDATE : Capability.OTA)
-    ) {
+    if (!enterRecovery && !d.canUseData(prepared.kind === "bundle" ? Capability.SYSTEM_UPDATE : Capability.OTA)) {
       return translate("firmware.blockerNoUpdateCap");
     }
   }
@@ -1242,7 +1214,10 @@ export async function startFirmwareInstall() {
           });
         } else if (method === "ideas") {
           outcome = await new MosaicoClient(client).saveToIdeas(target.bundle, {
-            signal, installNor, onStage, onProgress,
+            signal,
+            installNor,
+            onStage,
+            onProgress,
           });
         } else if (method === "nand") {
           onStage("staging");
@@ -1252,9 +1227,11 @@ export async function startFirmwareInstall() {
             onProgress,
           });
         } else {
-          outcome = await (
-            isMosaico ? new MosaicoClient(client) : new UpdateWorkflow(client)
-          ).install(target.bundle, { signal, onStage, onProgress });
+          outcome = await (isMosaico ? new MosaicoClient(client) : new UpdateWorkflow(client)).install(target.bundle, {
+            signal,
+            onStage,
+            onProgress,
+          });
         }
         recordStage("verified");
         deviceStatus.value = outcome.info;

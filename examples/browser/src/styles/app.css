@@ -45,14 +45,7 @@
     color: var(--text);
     font-size: 14px;
     line-height: 1.55;
-    font-family:
-      "Inter",
-      system-ui,
-      -apple-system,
-      "Segoe UI",
-      "PingFang SC",
-      "Microsoft YaHei",
-      sans-serif;
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
@@ -60,14 +53,7 @@
   code,
   pre,
   .font-mono {
-    font-family:
-      ui-monospace,
-      SFMono-Regular,
-      "JetBrains Mono",
-      Menlo,
-      Consolas,
-      "Liberation Mono",
-      monospace;
+    font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
   }
 }
 
@@ -114,25 +100,11 @@
 }
 
 .splash-calligraphy {
-  font-family:
-    "IrisSplashKai",
-    "Kaiti SC",
-    "STKaiti",
-    "KaiTi",
-    "FangSong",
-    Georgia,
-    serif;
+  font-family: "IrisSplashKai", "Kaiti SC", "STKaiti", "KaiTi", "FangSong", Georgia, serif;
 }
 
 .splash-serif {
-  font-family:
-    "Noto Serif CJK SC",
-    "Songti SC",
-    "STSong",
-    "AR PL UMing CN",
-    "IrisSplashKai",
-    Georgia,
-    serif;
+  font-family: "Noto Serif CJK SC", "Songti SC", "STSong", "AR PL UMing CN", "IrisSplashKai", Georgia, serif;
 }
 
 @keyframes splash-spin-slow {

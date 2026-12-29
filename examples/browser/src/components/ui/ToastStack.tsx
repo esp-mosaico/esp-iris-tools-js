@@ -5,8 +5,7 @@ import { dismissToast, toasts } from "../../state/workbench";
 const TONE_CLASSES = {
   info: "border-emerald-300/80 bg-white text-slate-800 dark:border-emerald-800 dark:bg-slate-900 dark:text-slate-100",
   warn: "border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/80 dark:text-amber-100",
-  error:
-    "border-rose-300 bg-rose-50 text-rose-950 dark:border-rose-800 dark:bg-rose-950/80 dark:text-rose-100",
+  error: "border-rose-300 bg-rose-50 text-rose-950 dark:border-rose-800 dark:bg-rose-950/80 dark:text-rose-100",
 } as const;
 
 export function ToastStack() {
@@ -35,13 +34,8 @@ export function ToastStack() {
             {item.tone === "warn" && (
               <AlertTriangle class="w-4 h-4 mt-0.5 text-amber-600 dark:text-amber-400 shrink-0" />
             )}
-            {item.tone === "error" && (
-              <XCircle class="w-4 h-4 mt-0.5 text-rose-600 dark:text-rose-400 shrink-0" />
-            )}
-            <span
-              id={isLatest ? "operation" : undefined}
-              class="flex-1 min-w-0 leading-snug break-words"
-            >
+            {item.tone === "error" && <XCircle class="w-4 h-4 mt-0.5 text-rose-600 dark:text-rose-400 shrink-0" />}
+            <span id={isLatest ? "operation" : undefined} class="flex-1 min-w-0 leading-snug break-words">
               {item.resolveText(t)}
             </span>
             <button

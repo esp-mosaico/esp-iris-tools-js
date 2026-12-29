@@ -53,9 +53,7 @@ export function Topbar() {
         >
           <Menu class="w-5 h-5" />
         </button>
-        <h2 class="text-[15px] font-semibold truncate text-[var(--text)]">
-          {t(TAB_TITLE_KEYS[currentTab])}
-        </h2>
+        <h2 class="text-[15px] font-semibold truncate text-[var(--text)]">{t(TAB_TITLE_KEYS[currentTab])}</h2>
       </div>
 
       <div class="flex items-center gap-2 shrink-0">

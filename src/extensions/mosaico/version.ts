@@ -6,7 +6,8 @@ export function recoveryVersionSatisfies(actual: string, minimum: string): boole
     const parts = [match[1]!, match[2]!, match[3] ?? "0"].map(Number);
     return parts.every(part => Number.isInteger(part) && part <= 0xffffffff) ? parts : undefined;
   };
-  const a = parse(actual), b = parse(minimum);
+  const a = parse(actual),
+    b = parse(minimum);
   if (!a || !b) return false;
   for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! > b[i]!;
   return true;

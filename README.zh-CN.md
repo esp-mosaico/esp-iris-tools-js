@@ -74,12 +74,12 @@ connectButton.onclick = async () => {
 
 控制与数据端口可按任意顺序连接，配对时校验设备身份、boot ID、独立 session ID 与共同 owner。一个 `IrisClient` 对应一台设备；多设备请创建多个实例。
 
-| 功能 | 所需链路 |
-| --- | --- |
-| 状态、PING、RPC、job、时钟同步、重启、crash、inventory、OTA / System Update 状态 | 任一具备对应能力的链路；优先 `control` |
-| 文本控制台读写 | `control` |
-| 文件、OTA、System Update、持续媒体 | `data`（或可切换 CDC0） |
-| 截图 | 任一具备 `SCREEN` 能力的链路；默认优先 `data` |
+| 功能                                                                             | 所需链路                                      |
+| -------------------------------------------------------------------------------- | --------------------------------------------- |
+| 状态、PING、RPC、job、时钟同步、重启、crash、inventory、OTA / System Update 状态 | 任一具备对应能力的链路；优先 `control`        |
+| 文本控制台读写                                                                   | `control`                                     |
+| 文件、OTA、System Update、持续媒体                                               | `data`（或可切换 CDC0）                       |
+| 截图                                                                             | 任一具备 `SCREEN` 能力的链路；默认优先 `data` |
 
 仅连接 `data`（包括 WebUSB）即可执行完整 `.irisfw` 安装和重启验收，前提是运行固件与 Recovery 声明了对应能力。请求在发送前确定链路，不会在失败后跨链路重放；缺少所需链路或能力时抛出明确错误。可通过 `device.supports(capability, "any" | "control" | "data")` 查询能力，`device.session("any")` 获取可用会话，或 `device.session("control" | "data")` 获取指定角色。
 
@@ -232,9 +232,11 @@ const png = await imageToPng(snapshot);
 const player = new MediaAudioPlayer({ maxBufferedSeconds: 0.5 });
 await player.start();
 try {
-  for await (const chunk of device.media.mirror(Channel.AUDIO,
+  for await (const chunk of device.media.mirror(
+    Channel.AUDIO,
     { width: 16000, height: 1, stride: 2, format: MediaFormat.PCM_S16LE },
-    { signal: abort.signal })) {
+    { signal: abort.signal },
+  )) {
     await player.write(chunk, abort.signal);
   }
 } finally {
@@ -250,16 +252,16 @@ try {
 
 ## 其他服务
 
-| API | 能力 |
-| --- | --- |
-| `device.control.job(id, { cancel })` | 查询或取消设备 job |
-| `device.control.taskMemory()` | FreeRTOS task 栈余量快照 |
-| `device.control.syncClock()` | 单次单调时钟同步估计（不后台轮询） |
-| `device.control.restart()` | 请求计划重启 |
-| `device.media.screenshot()` | 读取截图并校验整体 CRC32 |
+| API                                                                   | 能力                                  |
+| --------------------------------------------------------------------- | ------------------------------------- |
+| `device.control.job(id, { cancel })`                                  | 查询或取消设备 job                    |
+| `device.control.taskMemory()`                                         | FreeRTOS task 栈余量快照              |
+| `device.control.syncClock()`                                          | 单次单调时钟同步估计（不后台轮询）    |
+| `device.control.restart()`                                            | 请求计划重启                          |
+| `device.media.screenshot()`                                           | 读取截图并校验整体 CRC32              |
 | `device.media.mirror(channel, description, options)` / `.frames(...)` | 基于 credit 背压的媒体分块 / 完整帧流 |
-| `device.ota.transfer(image)` / `OtaWorkflow.install(image)` | 单应用镜像传输 / 完整重启验收 |
-| `device.crash.metadata()` / `device.crash.read()` | 崩溃元数据及 core dump 分块读取 |
+| `device.ota.transfer(image)` / `OtaWorkflow.install(image)`           | 单应用镜像传输 / 完整重启验收         |
+| `device.crash.metadata()` / `device.crash.read()`                     | 崩溃元数据及 core dump 分块读取       |
 
 消费者提前退出媒体迭代器时自动停止流；等待数据期间需即时中止请传入 `AbortSignal`。core dump 符号解析、历史日志数据库及 Gateway HTTP/审计服务不属于本浏览器 SDK 范围。
 
@@ -279,15 +281,15 @@ SDK 同步分发事件，用户监听回调应保持简短。原始 console 字�
 
 ## 分层与依赖
 
-| 层 | 模块 | 职责 |
-| --- | --- | --- |
-| L1 | `transport` | WebUSB、Web Serial 与字节流生命周期 |
-| L2 | `protocol` | 帧、COBS、CRC32、TLV 与 console 记录编解码 |
-| L3 | `session` | 握手、owner 绑定、序列号、请求匹配与流控 |
-| L4 | `services` | RPC、FILE、OTA、System Update、媒体与崩溃服务协议 |
-| L5 | `device`、`client` | WebUSB 数据链路、双 CDC 配对、能力路由与重连 |
-| L6 | `workflows`、`extensions/mosaico` | 跨 boot 验收及 Mosaico / Vibe Mode 流程 |
-| L7 | `examples/browser`、使用方页面 | 用户授权、界面展示与操作流程 |
+| 层  | 模块                              | 职责                                              |
+| --- | --------------------------------- | ------------------------------------------------- |
+| L1  | `transport`                       | WebUSB、Web Serial 与字节流生命周期               |
+| L2  | `protocol`                        | 帧、COBS、CRC32、TLV 与 console 记录编解码        |
+| L3  | `session`                         | 握手、owner 绑定、序列号、请求匹配与流控          |
+| L4  | `services`                        | RPC、FILE、OTA、System Update、媒体与崩溃服务协议 |
+| L5  | `device`、`client`                | WebUSB 数据链路、双 CDC 配对、能力路由与重连      |
+| L6  | `workflows`、`extensions/mosaico` | 跨 boot 验收及 Mosaico / Vibe Mode 流程           |
+| L7  | `examples/browser`、使用方页面    | 用户授权、界面展示与操作流程                      |
 
 运行时依赖为 `fflate` 与 `@noble/hashes`（`fflate` 仅由 `/bundle` 入口引入）。WebUSB、Web Serial、Streams、Web Crypto、Canvas、Web Audio 与 WebCodecs 均直接使用浏览器原生 API，零 Node polyfill。发布包提供 `esp-iris-tools`、`esp-iris-tools/protocol`、`esp-iris-tools/bundle`、`esp-iris-tools/mosaico` 与 `esp-iris-tools/media` 五个 ESM 入口。
 

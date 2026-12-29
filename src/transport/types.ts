@@ -22,36 +22,58 @@ export interface SerialProvider {
 
 /** Structural WebUSB types; no ambient WebUSB declarations are required. */
 export interface USBDeviceFilter {
-  vendorId?: number; productId?: number; classCode?: number; subclassCode?: number; protocolCode?: number; serialNumber?: string;
+  vendorId?: number;
+  productId?: number;
+  classCode?: number;
+  subclassCode?: number;
+  protocolCode?: number;
+  serialNumber?: string;
 }
 export interface USBEndpointLike {
-  readonly endpointNumber: number; readonly direction: "in" | "out"; readonly type: "bulk" | "interrupt" | "isochronous";
+  readonly endpointNumber: number;
+  readonly direction: "in" | "out";
+  readonly type: "bulk" | "interrupt" | "isochronous";
   readonly packetSize: number;
 }
 export interface USBAlternateLike {
-  readonly alternateSetting: number; readonly interfaceClass: number; readonly interfaceSubclass: number; readonly interfaceProtocol: number;
+  readonly alternateSetting: number;
+  readonly interfaceClass: number;
+  readonly interfaceSubclass: number;
+  readonly interfaceProtocol: number;
   readonly endpoints: readonly USBEndpointLike[];
 }
 export interface USBInterfaceLike {
-  readonly interfaceNumber: number; readonly alternate: USBAlternateLike;
+  readonly interfaceNumber: number;
+  readonly alternate: USBAlternateLike;
   readonly alternates: readonly USBAlternateLike[];
 }
 export interface USBConfigurationLike {
-  readonly configurationValue: number; readonly interfaces: readonly USBInterfaceLike[];
+  readonly configurationValue: number;
+  readonly interfaces: readonly USBInterfaceLike[];
 }
 export interface USBControlTransferParameters {
-  requestType: "vendor"; recipient: "interface"; request: number; value: number; index: number;
+  requestType: "vendor";
+  recipient: "interface";
+  request: number;
+  value: number;
+  index: number;
 }
 export interface USBInTransferResult {
-  readonly status: "ok" | "stall" | "babble"; readonly data?: DataView;
+  readonly status: "ok" | "stall" | "babble";
+  readonly data?: DataView;
 }
 export interface USBOutTransferResult {
-  readonly status: "ok" | "stall" | "babble"; readonly bytesWritten: number;
+  readonly status: "ok" | "stall" | "babble";
+  readonly bytesWritten: number;
 }
 export interface USBDeviceLike {
-  readonly vendorId: number; readonly productId: number;
-  readonly serialNumber?: string; readonly productName?: string; readonly manufacturerName?: string;
-  readonly opened: boolean; readonly configuration: USBConfigurationLike | null;
+  readonly vendorId: number;
+  readonly productId: number;
+  readonly serialNumber?: string;
+  readonly productName?: string;
+  readonly manufacturerName?: string;
+  readonly opened: boolean;
+  readonly configuration: USBConfigurationLike | null;
   readonly configurations: readonly USBConfigurationLike[];
   open(): Promise<void>;
   close(): Promise<void>;
@@ -64,7 +86,9 @@ export interface USBDeviceLike {
   transferIn(endpointNumber: number, length: number): Promise<USBInTransferResult>;
   transferOut(endpointNumber: number, data: BufferSource): Promise<USBOutTransferResult>;
 }
-export interface USBConnectionEventLike { readonly device: USBDeviceLike; }
+export interface USBConnectionEventLike {
+  readonly device: USBDeviceLike;
+}
 export interface USBProvider {
   requestDevice(options: { filters: USBDeviceFilter[] }): Promise<USBDeviceLike>;
   getDevices(): Promise<USBDeviceLike[]>;
