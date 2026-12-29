@@ -47,7 +47,7 @@ export class FileService {
     expectedType: number,
     options: RequestOptions = {},
     maxAttempts = 10,
-  ): Promise<Reader> {
+  ): Promise<{ frame: Frame; reader: Reader }> {
     const deadline = options.timeoutMs !== undefined ? performance.now() + options.timeoutMs : undefined;
     for (let attempt = 0; ; attempt++) {
       throwIfAborted(options.signal);
@@ -59,7 +59,7 @@ export class FileService {
           payload,
           remaining !== undefined ? { ...options, timeoutMs: remaining } : options,
         );
-        return checked(frame, expectedType, options.streamId);
+        return { frame, reader: checked(frame, expectedType, options.streamId) };
       } catch (error) {
         if (
           !(error instanceof FileServiceError) ||
@@ -80,7 +80,7 @@ export class FileService {
   async volumes(options: RequestOptions = {}) {
     const { session: s, release } = await this.session(options);
     try {
-      const r = await this.requestWithBusyRetry(s, F.VOLUMES_REQUEST, undefined, F.VOLUMES_RESPONSE, { ...options, readOnly: true });
+      const { reader: r } = await this.requestWithBusyRetry(s, F.VOLUMES_REQUEST, undefined, F.VOLUMES_RESPONSE, { ...options, readOnly: true });
       const chunkMax = r.u16(), pathMax = r.u16(), count = r.u8();
       check(r.take(3).every(b => b === 0) && chunkMax > 0, "Invalid file volume bounds");
       const volumes = Array.from({ length: count }, () => {
@@ -92,15 +92,15 @@ export class FileService {
   async stat(volume: string, path: string, options: RequestOptions = {}): Promise<FileMetadata> {
     const { session: s, release } = await this.session(options);
     try {
-      const r = await this.requestWithBusyRetry(s, F.STAT_REQUEST, pathPayload(volume, path), F.STAT_RESPONSE, { ...options, readOnly: true });
+      const { reader: r } = await this.requestWithBusyRetry(s, F.STAT_REQUEST, pathPayload(volume, path), F.STAT_RESPONSE, { ...options, readOnly: true });
       const m = metadata(r); r.end(); return m;
     } finally { release(); }
   }
   async *list(volume: string, path = "", options: RequestOptions = {}): AsyncGenerator<FileMetadata & { name: string }> {
     const { session: s, release } = await this.session(options);
     try {
-      const r = await this.requestWithBusyRetry(s, F.LIST_OPEN, pathPayload(volume, path), F.LIST_OPENED, options);
-      const id = r.u32(); r.end(); check(id > 0, "Invalid directory stream");
+      const { frame: opened, reader: r } = await this.requestWithBusyRetry(s, F.LIST_OPEN, pathPayload(volume, path), F.LIST_OPENED, options);
+      const id = r.u32(); r.end(); check(id > 0 && opened.streamId === id, "Invalid directory stream");
       try {
         while (true) {
           const f = await s.request(Channel.FILE, F.LIST_NEXT, undefined, { ...options, streamId: id, readOnly: true });
@@ -116,9 +116,9 @@ export class FileService {
   async *read(volume: string, path: string, options: RequestOptions & { offset?: bigint; length?: bigint; onProgress?: (p: TransferProgress) => void } = {}): AsyncGenerator<Uint8Array> {
     const { session: s, release } = await this.session(options);
     try {
-      const r = await this.requestWithBusyRetry(s, F.READ_OPEN, pathPayload(volume, path), F.READ_OPENED, options);
+      const { frame: opened, reader: r } = await this.requestWithBusyRetry(s, F.READ_OPEN, pathPayload(volume, path), F.READ_OPENED, options);
       const id = r.u32(), total = r.u64(); r.u64(); r.u64(); const advertisedMax = r.u16(), max = Math.min(advertisedMax, s.info!.maxPayload - 20);
-      check(id > 0 && max > 0 && r.u16() === 0, "Invalid read stream"); r.end();
+      check(id > 0 && opened.streamId === id && max > 0 && r.u16() === 0, "Invalid read stream"); r.end();
       try {
         let offset = options.offset ?? 0n; check(offset >= 0n && offset <= total && (options.length === undefined || options.length >= 0n), "Invalid read range");
         const end = options.length === undefined || offset + options.length > total ? total : offset + options.length;
@@ -139,7 +139,7 @@ export class FileService {
     } return new Blob(parts);
   }
   private async writeStatus(s: IrisSession, id: number) {
-    const r = await this.requestWithBusyRetry(s, F.WRITE_STATUS, undefined, F.WRITE_STATUS_RESPONSE, { streamId: id, readOnly: true }, 11);
+    const { reader: r } = await this.requestWithBusyRetry(s, F.WRITE_STATUS, undefined, F.WRITE_STATUS_RESPONSE, { streamId: id, readOnly: true }, 11);
     const committed = r.u64(), expected = r.u64(), state = r.u8();
     check(state >= 1 && state <= 3 && r.take(3).every(b => !b), "Invalid write status");
     const result = r.u16(); check(result <= 14 && r.u16() === 0, "Invalid write result"); r.end(); return { committed, expected, state, result };
@@ -150,9 +150,9 @@ export class FileService {
       const total = source instanceof Blob ? BigInt(source.size) : source instanceof Uint8Array ? BigInt(source.length) : options.totalSize;
       check(total !== undefined && total >= 0n && total < 1n << 63n, "An accurate totalSize is required");
       const flags = (options.overwrite ? 1 : 0) | (options.ifMatch !== undefined ? 2 : 0);
-      const r = await this.requestWithBusyRetry(s, F.WRITE_OPEN, new Writer().bytes(pathPayload(volume, path)).u64(total).u64(options.ifMatch ?? 0n).u16(flags).u16(0).finish(), F.WRITE_OPENED, options);
+      const { frame: opened, reader: r } = await this.requestWithBusyRetry(s, F.WRITE_OPEN, new Writer().bytes(pathPayload(volume, path)).u64(total).u64(options.ifMatch ?? 0n).u16(flags).u16(0).finish(), F.WRITE_OPENED, options);
       const id = r.u32(), chunkMax = r.u16();
-      check(id > 0 && chunkMax > 0 && r.u16() === 0, "Invalid write stream"); r.end();
+      check(id > 0 && id === opened.streamId && chunkMax > 0 && r.u16() === 0, "Invalid write stream"); r.end();
       const max = Math.min(chunkMax, s.info!.maxPayload - 12), hash = sha256.create(); check(max > 0, "Invalid write chunk size");
       let offset = 0n, complete = false;
       try {
@@ -194,14 +194,14 @@ export class FileService {
   async mkdir(volume: string, path: string, options: RequestOptions = {}): Promise<FileMetadata> {
     const { session: s, release } = await this.session(options);
     try {
-      const r = await this.requestWithBusyRetry(s, F.MKDIR, pathPayload(volume, path), F.MKDIR_RESPONSE, options);
+      const { reader: r } = await this.requestWithBusyRetry(s, F.MKDIR, pathPayload(volume, path), F.MKDIR_RESPONSE, options);
       const result = metadata(r); r.end(); return result;
     } finally { release(); }
   }
   async delete(volume: string, path: string, options: RequestOptions = {}): Promise<void> {
     const { session: s, release } = await this.session(options);
     try {
-      (await this.requestWithBusyRetry(s, F.DELETE, pathPayload(volume, path), F.DELETE_RESPONSE, options)).end();
+      (await this.requestWithBusyRetry(s, F.DELETE, pathPayload(volume, path), F.DELETE_RESPONSE, options)).reader.end();
     } finally { release(); }
   }
   async rename(volume: string, source: string, destination: string, options: RequestOptions = {}): Promise<FileMetadata> {
@@ -210,7 +210,7 @@ export class FileService {
     const message = new Writer().u8(v.length).u8(0).u16(a.length).u16(b.length).u16(0).bytes(v).bytes(a).bytes(b).finish();
     const { session: s, release } = await this.session(options);
     try {
-      const r = await this.requestWithBusyRetry(s, F.RENAME, message, F.RENAME_RESPONSE, options), result = metadata(r); r.end(); return result;
+      const { reader: r } = await this.requestWithBusyRetry(s, F.RENAME, message, F.RENAME_RESPONSE, options), result = metadata(r); r.end(); return result;
     } finally { release(); }
   }
 }
