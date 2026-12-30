@@ -18,13 +18,10 @@ export function ReselectDialog() {
 
   if (!state) return null;
 
-  const roleLabel =
-    state.role === "control" ? t("connection.controlPort") : t("connection.dataPort");
+  const roleLabel = state.role === "control" ? t("connection.controlPort") : t("connection.dataPort");
   const reasonParts = [
     state.deviceId ? t("reselect.deviceId", { id: state.deviceId }) : "",
-    state.reason !== undefined
-      ? t("reselect.lastAttempt", { reason: describeError(state.reason, t).text })
-      : "",
+    state.reason !== undefined ? t("reselect.lastAttempt", { reason: describeError(state.reason, t).text }) : "",
   ].filter(Boolean);
 
   return (

@@ -67,9 +67,7 @@ export function firmwareModeLabel(info: DeviceInfo, t: TranslateFn = defaultT): 
       ? t("format.firmwareMode.vibeMode")
       : t("format.firmwareMode.recovery");
   }
-  return info.firmwareRole === 1
-    ? t("format.firmwareMode.application")
-    : t("format.firmwareMode.unknown");
+  return info.firmwareRole === 1 ? t("format.firmwareMode.application") : t("format.firmwareMode.unknown");
 }
 
 const KNOWN_STAGES = new Set([
@@ -92,13 +90,7 @@ export function stageLabel(stage: string, t: TranslateFn = defaultT): string {
   return KNOWN_STAGES.has(stage) ? t(`stages.${stage}`) : stage;
 }
 
-const KNOWN_COMPONENT_KINDS = new Set([
-  "bootloader",
-  "partition_table",
-  "application",
-  "recovery",
-  "data",
-]);
+const KNOWN_COMPONENT_KINDS = new Set(["bootloader", "partition_table", "application", "recovery", "data"]);
 
 export function componentKindLabel(kind: string, t: TranslateFn = defaultT): string {
   return KNOWN_COMPONENT_KINDS.has(kind) ? t(`componentKinds.${kind}`) : kind;
@@ -146,7 +138,10 @@ const PROTOCOL_HINT_PATTERNS: [RegExp, string][] = [
   [/Signed bundle requires a trust key/, "signedNeedsKey"],
   [/Unsigned bundle rejected/, "unsignedWithKey"],
   [/Invalid bundle signature|Expected SPKI PEM|Expected P-256/, "invalidSig"],
-  [/Invalid IDEA release signature|Expected P-384 verification key|Expected SPKI PEM or raw P-384|Invalid IDEA release key/, "invalidIdeaSig"],
+  [
+    /Invalid IDEA release signature|Expected P-384 verification key|Expected SPKI PEM or raw P-384|Invalid IDEA release key/,
+    "invalidIdeaSig",
+  ],
   [/Invalid ESP application image|Unknown ESP chip ID|Missing application identity/, "invalidImage"],
   [/Missing ZIP directory|Invalid archive|Unsupported bundle schema/, "invalidBundle"],
   [/chip mismatch|target mismatch/, "chipMismatch"],
@@ -194,9 +189,7 @@ export function describeError(
   }
   if (error instanceof FileServiceError) {
     const statusKey = FILE_STATUS_KEYS[error.status];
-    const reason = statusKey
-      ? t(`fileStatus.${statusKey}`)
-      : t("fileStatus.unknown", { status: error.status });
+    const reason = statusKey ? t(`fileStatus.${statusKey}`) : t("fileStatus.unknown", { status: error.status });
     return withDetail(t("errors.fileFailed", { reason }));
   }
   if (error instanceof DeviceError) {

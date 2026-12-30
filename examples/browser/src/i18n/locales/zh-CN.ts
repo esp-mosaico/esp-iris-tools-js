@@ -53,10 +53,11 @@ export const zhCN = {
   },
   support: {
     usbCancelled: "未选择 USB 设备。",
-    unsupported:
-      "此工作台需要支持 WebUSB 或 Web Serial 的桌面浏览器，并通过 HTTPS 或 localhost 打开。",
-    webusbHint: "请使用 HTTPS 或 localhost 上的 Chrome 或 Edge。设备访问被拒绝时，请在浏览器提示中允许 USB 访问，并检查 Linux udev 权限。",
-    linuxUdev: 'Linux 用户请将 `SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="303a", ATTR{idProduct}=="4002", TAG+="uaccess"` 写入 `/etc/udev/rules.d/70-esp-iris.rules`，重新加载 udev 规则后重连设备。',
+    unsupported: "此工作台需要支持 WebUSB 或 Web Serial 的桌面浏览器，并通过 HTTPS 或 localhost 打开。",
+    webusbHint:
+      "请使用 HTTPS 或 localhost 上的 Chrome 或 Edge。设备访问被拒绝时，请在浏览器提示中允许 USB 访问，并检查 Linux udev 权限。",
+    linuxUdev:
+      'Linux 用户请将 `SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="303a", ATTR{idProduct}=="4002", TAG+="uaccess"` 写入 `/etc/udev/rules.d/70-esp-iris.rules`，重新加载 udev 规则后重连设备。',
   },
   connection: {
     transport: "USB 连接方式",
@@ -76,27 +77,21 @@ export const zhCN = {
     reconnecting: "正在重新连接…",
     refreshingStatus: "正在读取设备状态…",
     connectedBothNotice: "控制端口和数据端口均已连接。",
-    connectedDataNotice:
-      "数据端口已连接，可使用文件、固件更新和媒体功能。文本命令需连接控制端口。",
+    connectedDataNotice: "数据端口已连接，可使用文件、固件更新和媒体功能。文本命令需连接控制端口。",
     connectedUsbDataNotice: "USB 设备已连接，可使用文件、固件更新、媒体和设备日志。文本命令需要 Web Serial。",
-    connectedControlNotice:
-      "控制端口已连接，可使用控制台、RPC 和截图。文件、固件更新和持续媒体需连接数据端口。",
+    connectedControlNotice: "控制端口已连接，可使用控制台、RPC 和截图。文件、固件更新和持续媒体需连接数据端口。",
     reconnectedNotice: "设备已重新连接。",
     disconnectedNotice: "已断开设备。",
     disconnectConfirmTitle: "操作仍在进行，确定断开？",
-    disconnectConfirmBody:
-      "当前操作尚未结束。立即断开可能导致设备端执行结果无法确认，确定要断开吗？",
-    controlOnlyHint:
-      "该设备只有控制链路：可以使用控制台、RPC 和截图；文件、固件更新和实时画面需要提供数据端口的固件。",
+    disconnectConfirmBody: "当前操作尚未结束。立即断开可能导致设备端执行结果无法确认，确定要断开吗？",
+    controlOnlyHint: "该设备只有控制链路：可以使用控制台、RPC 和截图；文件、固件更新和实时画面需要提供数据端口的固件。",
     offlineBannerTitle: "设备已断开",
     offlineBannerBody: "设备可能已重启或被拔出。可以尝试使用已授权的串口重新连接。",
     offlineBannerUsbBody: "设备可能已重启或被拔出。可以尝试使用已授权的 USB 设备重新连接。",
     remainingControlTitle: "按需连接控制端口",
-    remainingControlHint:
-      "当前可使用数据链路支持的功能；如需文本控制台，请选择同一设备的另一个串口，页面会自动识别。",
+    remainingControlHint: "当前可使用数据链路支持的功能；如需文本控制台，请选择同一设备的另一个串口，页面会自动识别。",
     remainingDataTitle: "按需连接数据端口",
-    remainingDataHint:
-      "文件、固件更新、实时画面和音频需要数据端口。请选择同一设备的另一个串口，页面会自动识别。",
+    remainingDataHint: "文件、固件更新、实时画面和音频需要数据端口。请选择同一设备的另一个串口，页面会自动识别。",
     remainingDataSwitchableTitle: "按需连接独立数据端口（可选）",
     remainingDataSwitchableHint:
       "当前 CDC0 可自动切换到二进制模式完成文件传输与固件更新；仅需在同时保持文本控制台输出时连接第二个串口。",
@@ -108,10 +103,8 @@ export const zhCN = {
   },
   gate: {
     needConnectionTitle: "尚未连接设备",
-    needConnectionBody:
-      "请通过 USB 连接运行 ESP-Iris 0.3 的设备。页面会自动识别控制端口与数据端口，无需按顺序连接。",
-    needConnectionUsbBody:
-      "请通过 WebUSB 连接运行 ESP-Iris 0.3 的设备。",
+    needConnectionBody: "请通过 USB 连接运行 ESP-Iris 0.3 的设备。页面会自动识别控制端口与数据端口，无需按顺序连接。",
+    needConnectionUsbBody: "请通过 WebUSB 连接运行 ESP-Iris 0.3 的设备。",
     needDataTitle: "需要连接数据端口",
     needDataBody: "此功能需要通过数据链路传输二进制数据。请选择同一设备的另一个串口继续。",
     needDataUnsupportedBody: "当前固件未提供数据端口，无法使用此功能。",
@@ -132,8 +125,7 @@ export const zhCN = {
     heroLead:
       "用 USB 连接运行 ESP-Iris 0.3 的设备，即可查看日志、浏览文件、安装固件和预览屏幕。不需要安装驱动、Python 或本地网关。",
     step1Title: "选择任意一个设备串口",
-    step1Body:
-      "用 USB 线连接设备，点击“选择设备串口”。页面会自动识别控制端口或数据端口，无需按顺序连接。",
+    step1Body: "用 USB 线连接设备，点击“选择设备串口”。页面会自动识别控制端口或数据端口，无需按顺序连接。",
     step2Title: "按需连接另一个端口",
     step2Body:
       "控制端口提供文本控制台；数据端口提供文件、固件更新、实时画面和音频。两者都可单独使用，均支持 RPC 和状态查询。",
@@ -187,7 +179,12 @@ export const zhCN = {
     placeholderBinary: "退出二进制数据模式后可发送文本命令",
     enterDataMode: "进入二进制数据模式",
     exitDataMode: "返回文本控制台",
-    wireMode: { console: "文本控制台模式", "entering-data": "正在切换到二进制数据模式…", binary: "二进制数据模式", "exiting-data": "正在返回文本控制台…" },
+    wireMode: {
+      console: "文本控制台模式",
+      "entering-data": "正在切换到二进制数据模式…",
+      binary: "二进制数据模式",
+      "exiting-data": "正在返回文本控制台…",
+    },
     emptyLogs: "等待设备日志输出…",
     logsCopied: "已复制控制台日志到剪贴板。",
   },
@@ -299,8 +296,7 @@ export const zhCN = {
     methodOnlineDesc:
       "经数据端口写入。应用固件会先自动进入 Recovery；完成后设备重启，页面核对固件身份、健康状态和分区信息。",
     methodNandTitle: "经 NAND 暂存安装",
-    methodNandDesc:
-      "先把更新包写入设备 NAND，再安装到 NOR；不会添加到 Ideas 仓库。仅适用于 Vibe Mode 和无签名包。",
+    methodNandDesc: "先把更新包写入设备 NAND，再安装到 NOR；不会添加到 Ideas 仓库。仅适用于 Vibe Mode 和无签名包。",
     methodIdeasTitle: "保存到 Vibe Mode Ideas",
     methodIdeasDesc: "将固件包保存到我的 Ideas，供以后使用。除非选中下方选项，否则不会写入应用 Flash。",
     methodIdeaReleaseTitle: "导入签名 IDEA 发布包",
@@ -342,8 +338,7 @@ export const zhCN = {
     confirmBody: "固件文件：{{file}}\n安装方式：{{method}}\n\n安装期间设备会重启，请保持 USB 连接。",
     installing: "正在安装固件…",
     resultSuccessTitle: "安装完成并通过验收",
-    resultSuccessBody:
-      "设备已以 {{project}} {{version}} 重新启动，固件身份和健康状态均已核对。",
+    resultSuccessBody: "设备已以 {{project}} {{version}} 重新启动，固件身份和健康状态均已核对。",
     resultSuccessNotice: "固件安装完成，设备已通过验收。",
     resultDetails: "查看验收详情",
     resultFailedTitle: "安装未完成",
@@ -490,8 +485,7 @@ export const zhCN = {
     securityError: "浏览器拒绝了串口访问。请通过 HTTPS 或 localhost 打开页面。",
     securityErrorUsb: "浏览器拒绝了 USB 设备访问。请在 HTTPS 或 localhost 页面中允许 WebUSB 权限。",
     withDetail: "{{text}}（{{detail}}）",
-    outcomeUnknown:
-      "结果未确认：设备可能已经执行了该操作。请先查看设备状态，不要直接重复提交。{{cause}}",
+    outcomeUnknown: "结果未确认：设备可能已经执行了该操作。请先查看设备状态，不要直接重复提交。{{cause}}",
     outcomeCause: " 原因：{{cause}}",
     fileFailed: "文件操作失败：{{reason}}",
     deviceRejected: "设备拒绝了请求（错误码 0x{{code}}）。",

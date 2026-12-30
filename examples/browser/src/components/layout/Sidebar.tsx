@@ -64,7 +64,8 @@ export function Sidebar() {
   const [copiedId, setCopiedId] = useState(false);
 
   const showAddOtherLink = !usesWebUsb.value && online && !(control && data) && (data || !!info?.dataAvailable);
-  const binaryMode = device.wireMode === "binary" || device.wireMode === "entering-data" || device.wireMode === "exiting-data";
+  const binaryMode =
+    device.wireMode === "binary" || device.wireMode === "entering-data" || device.wireMode === "exiting-data";
   const canRefresh = !busy && online && supports(Capability.STATUS);
   const ThemeIcon = theme === "light" ? Sun : theme === "dark" ? Moon : Monitor;
 
@@ -92,9 +93,7 @@ export function Sidebar() {
       {/* Brand header — pure typography, no invented box mark */}
       <div class="h-14 px-5 border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
         <div class="flex items-baseline gap-2 min-w-0">
-          <span class="text-[15px] font-semibold tracking-tight text-[var(--text)] truncate">
-            {t("app.brand")}
-          </span>
+          <span class="text-[15px] font-semibold tracking-tight text-[var(--text)] truncate">{t("app.brand")}</span>
           <span class="text-[11px] font-mono text-[var(--text-muted)] shrink-0">0.3</span>
         </div>
         <button
@@ -112,16 +111,10 @@ export function Sidebar() {
         <div id="device-card" class="px-4 py-3.5 border-b border-[var(--border)] flex flex-col gap-2.5">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
-              <div
-                id="device-name"
-                class="text-sm font-semibold truncate text-[var(--text)]"
-              >
+              <div id="device-name" class="text-sm font-semibold truncate text-[var(--text)]">
                 {info.projectName || t("connection.deviceFallbackName")}
               </div>
-              <div
-                id="device-meta"
-                class="text-xs text-[var(--text-muted)] leading-snug mt-0.5 break-words"
-              >
+              <div id="device-meta" class="text-xs text-[var(--text-muted)] leading-snug mt-0.5 break-words">
                 {metaLine}
               </div>
             </div>
@@ -151,11 +144,7 @@ export function Sidebar() {
           </div>
 
           <div class="flex items-center justify-between gap-1.5 px-2 py-1 rounded-md bg-[var(--surface-muted)]">
-            <span
-              id="device-id"
-              class="text-[11px] font-mono text-[var(--text-muted)] truncate"
-              title={info.deviceId}
-            >
+            <span id="device-id" class="text-[11px] font-mono text-[var(--text-muted)] truncate" title={info.deviceId}>
               {info.deviceId}
             </span>
             <button
@@ -205,13 +194,7 @@ export function Sidebar() {
 
           {!online && !busy && (
             <div id="offline" class="pt-1">
-              <Button
-                id="reconnect"
-                variant="primary"
-                size="sm"
-                class="w-full"
-                onClick={reconnectDevice}
-              >
+              <Button id="reconnect" variant="primary" size="sm" class="w-full" onClick={reconnectDevice}>
                 <RefreshCw class="w-3.5 h-3.5" />
                 {t("common.reconnect")}
               </Button>
@@ -259,14 +242,8 @@ export function Sidebar() {
                   : "text-[var(--text-secondary)] hover:bg-[var(--surface-muted)]/70 hover:text-[var(--text)]"
               }`}
             >
-              {selected && (
-                <span class="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-full bg-[var(--accent)]" />
-              )}
-              <Icon
-                class={`w-4 h-4 shrink-0 ${
-                  selected ? "text-[var(--accent)]" : "text-[var(--text-muted)]"
-                }`}
-              />
+              {selected && <span class="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-full bg-[var(--accent)]" />}
+              <Icon class={`w-4 h-4 shrink-0 ${selected ? "text-[var(--accent)]" : "text-[var(--text-muted)]"}`} />
               <span class="truncate">{t(item.labelKey)}</span>
             </button>
           );

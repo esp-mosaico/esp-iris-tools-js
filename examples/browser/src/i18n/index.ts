@@ -1,11 +1,6 @@
 import { signal } from "@preact/signals";
 import i18next from "i18next";
-import {
-  DEFAULT_LOCALE,
-  FALLBACK_LOCALE,
-  SUPPORTED_LOCALES,
-  type LocaleCode,
-} from "./locales";
+import { DEFAULT_LOCALE, FALLBACK_LOCALE, SUPPORTED_LOCALES, type LocaleCode } from "./locales";
 
 const STORAGE_KEY = "iris.locale";
 

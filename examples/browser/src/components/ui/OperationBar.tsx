@@ -11,9 +11,7 @@ export function OperationBar() {
 
   const label = active.resolveLabel(t);
   const hasProgress = active.total !== undefined && active.total > 0;
-  const percent = hasProgress
-    ? Math.min(100, Math.round(((active.bytes ?? 0) / active.total!) * 100))
-    : 0;
+  const percent = hasProgress ? Math.min(100, Math.round(((active.bytes ?? 0) / active.total!) * 100)) : 0;
 
   return (
     <div

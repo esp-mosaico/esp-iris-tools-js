@@ -56,11 +56,7 @@ export function ModalHost() {
             {current.message}
           </p>
           <div class="flex items-center justify-end gap-2.5 pt-2">
-            <Button
-              id="modal-cancel"
-              variant="secondary"
-              onClick={() => current.resolve(false)}
-            >
+            <Button id="modal-cancel" variant="secondary" onClick={() => current.resolve(false)}>
               {t("common.cancel")}
             </Button>
             <Button

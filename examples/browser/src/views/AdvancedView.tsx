@@ -121,16 +121,8 @@ export function AdvancedView() {
               <div class="flex items-center justify-between text-xs text-[var(--text-muted)]">
                 <span>{t("advanced.responseTitle")}</span>
                 {result && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => copyText(result, setCopiedRpc)}
-                  >
-                    {copiedRpc ? (
-                      <Check class="w-3.5 h-3.5 text-emerald-600" />
-                    ) : (
-                      <Copy class="w-3.5 h-3.5" />
-                    )}
+                  <Button variant="ghost" size="sm" onClick={() => copyText(result, setCopiedRpc)}>
+                    {copiedRpc ? <Check class="w-3.5 h-3.5 text-emerald-600" /> : <Copy class="w-3.5 h-3.5" />}
                     {copiedRpc ? t("common.copied") : t("common.copy")}
                   </Button>
                 )}
@@ -165,12 +157,8 @@ export function AdvancedView() {
                     <span>
                       {item.service}:{item.method}
                     </span>
-                    {item.payload && (
-                      <span class="text-[var(--text-muted)] truncate max-w-28">{item.payload}</span>
-                    )}
-                    <span class="text-[11px] text-[var(--text-muted)]">
-                      {formatClock(item.timestamp, locale)}
-                    </span>
+                    {item.payload && <span class="text-[var(--text-muted)] truncate max-w-28">{item.payload}</span>}
+                    <span class="text-[11px] text-[var(--text-muted)]">{formatClock(item.timestamp, locale)}</span>
                   </button>
                 ))}
               </div>
@@ -182,20 +170,10 @@ export function AdvancedView() {
       {/* Handshake info */}
       <div class="flex flex-col gap-3">
         <div class="flex items-center justify-between gap-2">
-          <h3 class="text-[15px] font-semibold text-[var(--text)]">
-            {t("advanced.handshakeTitle")}
-          </h3>
+          <h3 class="text-[15px] font-semibold text-[var(--text)]">{t("advanced.handshakeTitle")}</h3>
           {info && (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => copyText(handshakeText, setCopiedInfo)}
-            >
-              {copiedInfo ? (
-                <Check class="w-3.5 h-3.5 text-emerald-600" />
-              ) : (
-                <Copy class="w-3.5 h-3.5" />
-              )}
+            <Button variant="secondary" size="sm" onClick={() => copyText(handshakeText, setCopiedInfo)}>
+              {copiedInfo ? <Check class="w-3.5 h-3.5 text-emerald-600" /> : <Copy class="w-3.5 h-3.5" />}
               {copiedInfo ? t("common.copied") : t("common.copy")}
             </Button>
           )}

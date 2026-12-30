@@ -1,12 +1,4 @@
-import {
-  Camera,
-  Download,
-  Maximize2,
-  Play,
-  Square,
-  Volume2,
-  VolumeX,
-} from "lucide-preact";
+import { Camera, Download, Maximize2, Play, Square, Volume2, VolumeX } from "lucide-preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Capability } from "esp-iris-tools";
 import { useI18n } from "../i18n";
@@ -67,13 +59,7 @@ export function ScreenView() {
         </div>
 
         <div class="flex flex-wrap items-center gap-2 shrink-0">
-          <Button
-            id="screenshot"
-            variant="primary"
-            size="sm"
-            disabled={!canScreenshot}
-            onClick={captureScreenshot}
-          >
+          <Button id="screenshot" variant="primary" size="sm" disabled={!canScreenshot} onClick={captureScreenshot}>
             <Camera class="w-3.5 h-3.5" />
             {t("screen.screenshot")}
           </Button>
@@ -100,13 +86,7 @@ export function ScreenView() {
             {playing ? t("screen.stopAudio") : t("screen.startAudio")}
           </Button>
 
-          <Button
-            id="save-png"
-            variant="secondary"
-            size="sm"
-            disabled={!frameReady}
-            onClick={saveScreenPng}
-          >
+          <Button id="save-png" variant="secondary" size="sm" disabled={!frameReady} onClick={saveScreenPng}>
             <Download class="w-3.5 h-3.5" />
             {t("screen.savePng")}
           </Button>
@@ -154,10 +134,7 @@ export function ScreenView() {
             } ${frameReady ? "" : "invisible"}`}
           />
           {!frameReady && (
-            <p
-              id="screen-placeholder"
-              class="absolute text-sm text-slate-400 text-center px-6 select-none"
-            >
+            <p id="screen-placeholder" class="absolute text-sm text-slate-400 text-center px-6 select-none">
               {t("screen.placeholder")}
             </p>
           )}

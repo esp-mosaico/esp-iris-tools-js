@@ -1,9 +1,21 @@
 import { abortable, delay, withSignal } from "../async";
 import { check, IrisError, throwIfAborted } from "../errors";
-import type { ByteTransport, USBConnectionEventLike, USBControlTransferParameters, USBDeviceLike, USBProvider } from "./types";
+import type {
+  ByteTransport,
+  USBConnectionEventLike,
+  USBControlTransferParameters,
+  USBDeviceLike,
+  USBProvider,
+} from "./types";
 
 /** Default WebUSB filter matching ESP-Iris vendor bulk interfaces (`303a:4002`, class `ff/00/00`). */
-export const IRIS_USB_FILTER = { vendorId: 0x303a, productId: 0x4002, classCode: 0xff, subclassCode: 0, protocolCode: 0 };
+export const IRIS_USB_FILTER = {
+  vendorId: 0x303a,
+  productId: 0x4002,
+  classCode: 0xff,
+  subclassCode: 0,
+  protocolCode: 0,
+};
 /** Returns `navigator.usb` or throws `IrisError("UNSUPPORTED")` outside secure/supported browsers. */
 export function browserUSB(): USBProvider {
   const usb = typeof navigator === "undefined" ? undefined : (navigator as { usb?: USBProvider }).usb;
@@ -22,11 +34,14 @@ export interface USBOpenOptions {
 }
 
 function findInterface(device: USBDeviceLike) {
-  const configurations = device.configuration ? [device.configuration, ...device.configurations] : device.configurations;
+  const configurations = device.configuration
+    ? [device.configuration, ...device.configurations]
+    : device.configurations;
   for (const configuration of configurations) {
     for (const iface of configuration.interfaces) {
       for (const alternate of iface.alternates) {
-        if (alternate.interfaceClass !== 0xff || alternate.interfaceSubclass !== 0 || alternate.interfaceProtocol !== 0) continue;
+        if (alternate.interfaceClass !== 0xff || alternate.interfaceSubclass !== 0 || alternate.interfaceProtocol !== 0)
+          continue;
         const input = alternate.endpoints.find(ep => ep.type === "bulk" && ep.direction === "in");
         const output = alternate.endpoints.find(ep => ep.type === "bulk" && ep.direction === "out");
         if (input && output) return { configuration, iface, alternate, input, output };
@@ -49,7 +64,10 @@ export class WebUSBTransport implements ByteTransport {
   private initializing = true;
   private cleanup: Promise<void> = Promise.resolve();
   private closing?: Promise<void>;
-  private constructor(readonly device: USBDeviceLike, private readonly options: USBOpenOptions) {
+  private constructor(
+    readonly device: USBDeviceLike,
+    private readonly options: USBOpenOptions,
+  ) {
     this.endpoint = findInterface(device);
     this.readSize = options.readSize ?? this.endpoint.input.packetSize;
     check(Number.isSafeInteger(this.readSize) && this.readSize > 0, "Invalid USB read size");
@@ -62,7 +80,13 @@ export class WebUSBTransport implements ByteTransport {
     else void this.close().catch(() => {});
   };
   private setup(request: number): USBControlTransferParameters {
-    return { requestType: "vendor", recipient: "interface", request, value: 0, index: this.endpoint.iface.interfaceNumber };
+    return {
+      requestType: "vendor",
+      recipient: "interface",
+      request,
+      value: 0,
+      index: this.endpoint.iface.interfaceNumber,
+    };
   }
   private async sessionControl(request: number, signal?: AbortSignal, timeoutMs = 1000): Promise<void> {
     throwIfAborted(signal);
@@ -70,7 +94,7 @@ export class WebUSBTransport implements ByteTransport {
     check(result.status === "ok" && result.bytesWritten === 0, "USB session control request failed");
   }
   private cleanupDevice(): Promise<void> {
-    return this.cleanup = this.cleanup.then(async () => {
+    return (this.cleanup = this.cleanup.then(async () => {
       if (this.disconnected) return;
       if (this.claimed) {
         this.claimed = false;
@@ -79,13 +103,21 @@ export class WebUSBTransport implements ByteTransport {
       if (this.device.opened) {
         await abortable(this.device.close(), 1000).catch(() => {});
       }
-    });
+    }));
   }
-  private runSetupStep(operation: Promise<void>, signal: AbortSignal, isCancelled: () => boolean, onSuccess?: () => void): Promise<void> {
-    void operation.then(() => {
-      onSuccess?.();
-      if (isCancelled()) return this.cleanupDevice();
-    }, () => {});
+  private runSetupStep(
+    operation: Promise<void>,
+    signal: AbortSignal,
+    isCancelled: () => boolean,
+    onSuccess?: () => void,
+  ): Promise<void> {
+    void operation.then(
+      () => {
+        onSuccess?.();
+        if (isCancelled()) return this.cleanupDevice();
+      },
+      () => {},
+    );
     return withSignal(operation, signal);
   }
   /** Claims the vendor bulk interface, performs USB session open/status polling, and returns a transport. */
@@ -100,24 +132,35 @@ export class WebUSBTransport implements ByteTransport {
     const disconnect = () => scope.abort(transport.stopped.signal.reason);
     options.signal?.addEventListener("abort", cancel, { once: true });
     transport.stopped.signal.addEventListener("abort", disconnect, { once: true });
-    const timer = setTimeout(() => scope.abort(new IrisError("TIMEOUT", "USB session did not become ready")), timeoutMs);
+    const timer = setTimeout(
+      () => scope.abort(new IrisError("TIMEOUT", "USB session did not become ready")),
+      timeoutMs,
+    );
     const signal = scope.signal;
     let cancelled = false;
     const isCancelled = () => cancelled;
     try {
       options.usb?.addEventListener?.("disconnect", transport.onDisconnect);
-      await transport.runSetupStep(device.open(), signal, isCancelled, () => { transport.opened = true; });
+      await transport.runSetupStep(device.open(), signal, isCancelled, () => {
+        transport.opened = true;
+      });
       throwIfAborted(signal);
       const { configuration, iface, alternate } = transport.endpoint;
       if (device.configuration?.configurationValue !== configuration.configurationValue) {
         await transport.runSetupStep(device.selectConfiguration(configuration.configurationValue), signal, isCancelled);
         throwIfAborted(signal);
       }
-      await transport.runSetupStep(device.claimInterface(iface.interfaceNumber), signal, isCancelled, () => { transport.claimed = true; });
+      await transport.runSetupStep(device.claimInterface(iface.interfaceNumber), signal, isCancelled, () => {
+        transport.claimed = true;
+      });
       throwIfAborted(signal);
       const active = device.configuration?.interfaces.find(item => item.interfaceNumber === iface.interfaceNumber);
       if (active?.alternate.alternateSetting !== alternate.alternateSetting) {
-        await transport.runSetupStep(device.selectAlternateInterface(iface.interfaceNumber, alternate.alternateSetting), signal, isCancelled);
+        await transport.runSetupStep(
+          device.selectAlternateInterface(iface.interfaceNumber, alternate.alternateSetting),
+          signal,
+          isCancelled,
+        );
         throwIfAborted(signal);
       }
       if (options.sessionControls !== false) {
@@ -138,11 +181,14 @@ export class WebUSBTransport implements ByteTransport {
           await delay(50, signal);
         }
       }
-      throwIfAborted(signal); transport.initializing = false; return transport;
+      throwIfAborted(signal);
+      transport.initializing = false;
+      return transport;
     } catch (cause) {
       cancelled = true;
       transport.stopped.signal.removeEventListener("abort", disconnect);
-      const aborted = signal.aborted, reason = signal.reason;
+      const aborted = signal.aborted,
+        reason = signal.reason;
       await transport.close().catch(() => {});
       if (aborted) throw reason;
       if (cause instanceof IrisError) throw cause;
@@ -157,7 +203,10 @@ export class WebUSBTransport implements ByteTransport {
   async read(): Promise<Uint8Array | null> {
     if (this.stopped.signal.aborted) return null;
     try {
-      const result = await withSignal(this.device.transferIn(this.endpoint.input.endpointNumber, this.readSize), this.stopped.signal);
+      const result = await withSignal(
+        this.device.transferIn(this.endpoint.input.endpointNumber, this.readSize),
+        this.stopped.signal,
+      );
       check(result.status === "ok" && result.data, "USB bulk read failed");
       return new Uint8Array(result.data.buffer, result.data.byteOffset, result.data.byteLength).slice();
     } catch (cause) {
@@ -168,7 +217,10 @@ export class WebUSBTransport implements ByteTransport {
   /** Writes a byte buffer over the bulk OUT endpoint. */
   async write(bytes: Uint8Array): Promise<void> {
     throwIfAborted(this.stopped.signal);
-    const result = await withSignal(this.device.transferOut(this.endpoint.output.endpointNumber, bytes.slice()), this.stopped.signal);
+    const result = await withSignal(
+      this.device.transferOut(this.endpoint.output.endpointNumber, bytes.slice()),
+      this.stopped.signal,
+    );
     check(result.status === "ok" && result.bytesWritten === bytes.length, "Incomplete USB bulk write");
   }
   /** Releases the USB session, interface, and device handle. */
@@ -186,8 +238,11 @@ export class WebUSBTransport implements ByteTransport {
         await abortable(this.device.releaseInterface(this.endpoint.iface.interfaceNumber), 1000).catch(() => {});
       }
       if (this.device.opened) {
-        try { await abortable(this.device.close(), 1000); }
-        catch (error) { if (!this.disconnected) throw error; }
+        try {
+          await abortable(this.device.close(), 1000);
+        } catch (error) {
+          if (!this.disconnected) throw error;
+        }
       }
     })();
     this.cleanup = this.closing.catch(() => {});

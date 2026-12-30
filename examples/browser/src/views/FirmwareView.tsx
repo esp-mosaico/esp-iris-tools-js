@@ -15,13 +15,7 @@ import {
 import { useRef, useState } from "preact/hooks";
 import { CHIP_TARGETS } from "esp-iris-tools/bundle";
 import { useI18n } from "../i18n";
-import {
-  componentKindLabel,
-  describeError,
-  formatBytes,
-  stageLabel,
-  toJson,
-} from "../lib/format";
+import { componentKindLabel, describeError, formatBytes, stageLabel, toJson } from "../lib/format";
 import {
   availableInstallMethods,
   clearFirmwarePublicKey,
@@ -47,10 +41,7 @@ import {
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 
-const METHOD_META: Record<
-  InstallMethod,
-  { titleKey: string; descKey: string; recommended?: boolean }
-> = {
+const METHOD_META: Record<InstallMethod, { titleKey: string; descKey: string; recommended?: boolean }> = {
   online: {
     titleKey: "firmware.methodOnlineTitle",
     descKey: "firmware.methodOnlineDesc",
@@ -107,7 +98,7 @@ export function FirmwareView() {
       ? t("firmware.hintConnectDevice")
       : !dataAvailable
         ? t("firmware.hintNeedData")
-        : blocker ??
+        : (blocker ??
           (busy
             ? ""
             : t(
@@ -116,7 +107,7 @@ export function FirmwareView() {
                   : selectedMethod === "ideas"
                     ? "firmware.hintIdeas"
                     : "firmware.hintReady",
-              ));
+              )));
 
   const folderLabel = folderFiles?.length
     ? (() => {
@@ -135,9 +126,7 @@ export function FirmwareView() {
 
   return (
     <section id="panel-firmware" class="flex flex-col gap-6 max-w-5xl">
-      <p class="text-sm text-[var(--text-secondary)] max-w-2xl leading-relaxed">
-        {t("firmware.subtitle")}
-      </p>
+      <p class="text-sm text-[var(--text-secondary)] max-w-2xl leading-relaxed">{t("firmware.subtitle")}</p>
 
       {/* Step 1: Package & optional public key */}
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -162,13 +151,11 @@ export function FirmwareView() {
           >
             <FileArchive class="w-5 h-5 text-[var(--accent)] shrink-0 mt-0.5" />
             <div class="min-w-0 flex-1">
-              <div class="text-sm font-medium text-[var(--text)]">
-                {t("firmware.dropFirmwareTitle")}
-              </div>
+              <div class="text-sm font-medium text-[var(--text)]">{t("firmware.dropFirmwareTitle")}</div>
               <div id="firmware-name" class="text-[13px] text-[var(--text-muted)] mt-1 break-all">
                 {fwFile
                   ? `${fwFile.name} · ${formatBytes(fwFile.size)}`
-                  : folderLabel ?? t("firmware.dropFirmwareHint")}
+                  : (folderLabel ?? t("firmware.dropFirmwareHint"))}
               </div>
             </div>
             <input
@@ -233,9 +220,7 @@ export function FirmwareView() {
           >
             <KeyRound class="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5" />
             <div class="min-w-0 flex-1">
-              <div class="text-sm font-medium text-[var(--text)]">
-                {t("firmware.dropKeyTitle")}
-              </div>
+              <div class="text-sm font-medium text-[var(--text)]">{t("firmware.dropKeyTitle")}</div>
               <div id="key-name" class="text-[13px] text-[var(--text-muted)] mt-1 break-all">
                 {keyFile ? keyFile.name : t("firmware.dropKeyHint")}
               </div>
@@ -277,9 +262,7 @@ export function FirmwareView() {
         >
           <XCircle class="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
           <div class="min-w-0 space-y-1">
-            <h4 class="text-sm font-semibold text-rose-800 dark:text-rose-200">
-              {t("firmware.preflightFailed")}
-            </h4>
+            <h4 class="text-sm font-semibold text-rose-800 dark:text-rose-200">{t("firmware.preflightFailed")}</h4>
             <p class="text-[13px] text-rose-700 dark:text-rose-300 leading-relaxed break-words">
               {describeError(inspectErr, t, usesWebUsb.value ? "webusb" : "webserial").text}
             </p>
@@ -288,10 +271,7 @@ export function FirmwareView() {
       )}
 
       {prepared && (
-        <div
-          id="firmware-summary"
-          class="workbench-surface rounded-xl overflow-hidden flex flex-col"
-        >
+        <div id="firmware-summary" class="workbench-surface rounded-xl overflow-hidden flex flex-col">
           <div class="px-5 py-3.5 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2">
               <CheckCircle2 class="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
@@ -310,9 +290,7 @@ export function FirmwareView() {
                 ) : (
                   <ShieldAlert class="w-3.5 h-3.5" />
                 )}
-                {prepared.bundle.signatureVerified
-                  ? t("firmware.sigVerified")
-                  : t("firmware.sigUnsigned")}
+                {prepared.bundle.signatureVerified ? t("firmware.sigVerified") : t("firmware.sigUnsigned")}
               </Badge>
             )}
             {prepared.kind === "idea-release" && (
@@ -322,9 +300,7 @@ export function FirmwareView() {
                 ) : (
                   <ShieldAlert class="w-3.5 h-3.5" />
                 )}
-                {prepared.pkg.signatureVerified
-                  ? t("firmware.sigVerifiedP384")
-                  : t("firmware.sigDeviceVerify")}
+                {prepared.pkg.signatureVerified ? t("firmware.sigVerifiedP384") : t("firmware.sigDeviceVerify")}
               </Badge>
             )}
           </div>
@@ -335,9 +311,7 @@ export function FirmwareView() {
                 <dl class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3.5 text-[13px]">
                   <div>
                     <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldType")}</dt>
-                    <dd class="font-medium mt-0.5 text-[var(--text)]">
-                      {t("firmware.fieldBundleType")}
-                    </dd>
+                    <dd class="font-medium mt-0.5 text-[var(--text)]">{t("firmware.fieldBundleType")}</dd>
                   </div>
                   <div>
                     <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldRelease")}</dt>
@@ -356,18 +330,12 @@ export function FirmwareView() {
                   </div>
                   {prepared.bundle.minimumRecoveryVersion && (
                     <div>
-                      <dt class="text-xs text-[var(--text-muted)]">
-                        {t("firmware.fieldMinRecovery")}
-                      </dt>
-                      <dd class="font-mono mt-0.5 text-[var(--text)]">
-                        {prepared.bundle.minimumRecoveryVersion}
-                      </dd>
+                      <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldMinRecovery")}</dt>
+                      <dd class="font-mono mt-0.5 text-[var(--text)]">{prepared.bundle.minimumRecoveryVersion}</dd>
                     </div>
                   )}
                   <div class="sm:col-span-2 lg:col-span-3">
-                    <dt class="text-xs text-[var(--text-muted)]">
-                      {t("firmware.fieldManifestSha")}
-                    </dt>
+                    <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldManifestSha")}</dt>
                     <dd class="mt-0.5 flex items-center gap-2">
                       <span class="font-mono text-xs break-all text-[var(--text-secondary)]">
                         {prepared.bundle.manifestSha256}
@@ -378,11 +346,7 @@ export function FirmwareView() {
                         onClick={() => copyHash(prepared.bundle.manifestSha256)}
                         class="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text)] shrink-0 cursor-pointer"
                       >
-                        {copiedSha ? (
-                          <Check class="w-3.5 h-3.5 text-emerald-600" />
-                        ) : (
-                          <Copy class="w-3.5 h-3.5" />
-                        )}
+                        {copiedSha ? <Check class="w-3.5 h-3.5 text-emerald-600" /> : <Copy class="w-3.5 h-3.5" />}
                       </button>
                     </dd>
                   </div>
@@ -404,16 +368,10 @@ export function FirmwareView() {
                         <tr key={`${c.kind}-${c.filename}`}>
                           <td class="py-2.5 pr-4 font-medium">{componentKindLabel(c.kind, t)}</td>
                           <td class="py-2.5 pr-4 font-mono text-xs">{c.filename}</td>
-                          <td class="py-2.5 pr-4 font-mono text-xs">
-                            0x{c.targetOffset.toString(16)}
-                          </td>
-                          <td class="py-2.5 pr-4 font-mono tabular-nums text-xs">
-                            {formatBytes(c.size)}
-                          </td>
+                          <td class="py-2.5 pr-4 font-mono text-xs">0x{c.targetOffset.toString(16)}</td>
+                          <td class="py-2.5 pr-4 font-mono tabular-nums text-xs">{formatBytes(c.size)}</td>
                           <td class="py-2.5 text-[var(--text-secondary)]">
-                            {c.firmware
-                              ? `${c.firmware.projectName} ${c.firmware.version}`
-                              : t("common.dash")}
+                            {c.firmware ? `${c.firmware.projectName} ${c.firmware.version}` : t("common.dash")}
                           </td>
                         </tr>
                       ))}
@@ -426,21 +384,15 @@ export function FirmwareView() {
                 <dl class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3.5 text-[13px]">
                   <div>
                     <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldType")}</dt>
-                    <dd class="font-medium mt-0.5 text-[var(--text)]">
-                      {t("firmware.fieldIdeaReleaseType")}
-                    </dd>
+                    <dd class="font-medium mt-0.5 text-[var(--text)]">{t("firmware.fieldIdeaReleaseType")}</dd>
                   </div>
                   <div>
                     <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldIdeaCode")}</dt>
-                    <dd class="font-mono font-semibold mt-0.5 text-[var(--text)]">
-                      {prepared.pkg.code}
-                    </dd>
+                    <dd class="font-mono font-semibold mt-0.5 text-[var(--text)]">{prepared.pkg.code}</dd>
                   </div>
                   <div>
                     <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldRelease")}</dt>
-                    <dd class="font-medium mt-0.5 text-[var(--text)]">
-                      {prepared.pkg.release}
-                    </dd>
+                    <dd class="font-medium mt-0.5 text-[var(--text)]">{prepared.pkg.release}</dd>
                   </div>
                   <div>
                     <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldTarget")}</dt>
@@ -453,9 +405,7 @@ export function FirmwareView() {
                   </div>
                   <div>
                     <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldIdeaAppId")}</dt>
-                    <dd class="font-mono text-xs mt-0.5 break-all text-[var(--text)]">
-                      {prepared.pkg.applicationId}
-                    </dd>
+                    <dd class="font-mono text-xs mt-0.5 break-all text-[var(--text)]">{prepared.pkg.applicationId}</dd>
                   </div>
                   <div>
                     <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldSigningKey")}</dt>
@@ -466,19 +416,13 @@ export function FirmwareView() {
                   {prepared.pkg.author && (
                     <div>
                       <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldAuthor")}</dt>
-                      <dd class="font-medium mt-0.5 text-[var(--text)]">
-                        {prepared.pkg.author}
-                      </dd>
+                      <dd class="font-medium mt-0.5 text-[var(--text)]">{prepared.pkg.author}</dd>
                     </div>
                   )}
                   {prepared.pkg.minimumRecoveryVersion && (
                     <div>
-                      <dt class="text-xs text-[var(--text-muted)]">
-                        {t("firmware.fieldMinRecovery")}
-                      </dt>
-                      <dd class="font-mono mt-0.5 text-[var(--text)]">
-                        {prepared.pkg.minimumRecoveryVersion}
-                      </dd>
+                      <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldMinRecovery")}</dt>
+                      <dd class="font-mono mt-0.5 text-[var(--text)]">{prepared.pkg.minimumRecoveryVersion}</dd>
                     </div>
                   )}
                   <div>
@@ -488,9 +432,7 @@ export function FirmwareView() {
                     </dd>
                   </div>
                   <div class="sm:col-span-2 lg:col-span-3">
-                    <dt class="text-xs text-[var(--text-muted)]">
-                      {t("firmware.fieldManifestSha")}
-                    </dt>
+                    <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldManifestSha")}</dt>
                     <dd class="mt-0.5 flex items-center gap-2">
                       <span class="font-mono text-xs break-all text-[var(--text-secondary)]">
                         {prepared.pkg.firmwareManifestSha256}
@@ -501,11 +443,7 @@ export function FirmwareView() {
                         onClick={() => copyHash(prepared.pkg.firmwareManifestSha256)}
                         class="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text)] shrink-0 cursor-pointer"
                       >
-                        {copiedSha ? (
-                          <Check class="w-3.5 h-3.5 text-emerald-600" />
-                        ) : (
-                          <Copy class="w-3.5 h-3.5" />
-                        )}
+                        {copiedSha ? <Check class="w-3.5 h-3.5 text-emerald-600" /> : <Copy class="w-3.5 h-3.5" />}
                       </button>
                     </dd>
                   </div>
@@ -527,16 +465,10 @@ export function FirmwareView() {
                         <tr key={`${c.kind}-${c.filename}`}>
                           <td class="py-2.5 pr-4 font-medium">{componentKindLabel(c.kind, t)}</td>
                           <td class="py-2.5 pr-4 font-mono text-xs">{c.filename}</td>
-                          <td class="py-2.5 pr-4 font-mono text-xs">
-                            0x{c.targetOffset.toString(16)}
-                          </td>
-                          <td class="py-2.5 pr-4 font-mono tabular-nums text-xs">
-                            {formatBytes(c.size)}
-                          </td>
+                          <td class="py-2.5 pr-4 font-mono text-xs">0x{c.targetOffset.toString(16)}</td>
+                          <td class="py-2.5 pr-4 font-mono tabular-nums text-xs">{formatBytes(c.size)}</td>
                           <td class="py-2.5 text-[var(--text-secondary)]">
-                            {c.firmware
-                              ? `${c.firmware.projectName} ${c.firmware.version}`
-                              : t("common.dash")}
+                            {c.firmware ? `${c.firmware.projectName} ${c.firmware.version}` : t("common.dash")}
                           </td>
                         </tr>
                       ))}
@@ -585,9 +517,7 @@ export function FirmwareView() {
       {/* Step 3: Method choice */}
       {prepared && methods.length > 0 && (
         <fieldset id="install-methods" class="flex flex-col gap-3 border-0 p-0 m-0">
-          <legend class="text-sm font-semibold text-[var(--text)] mb-1">
-            {t("firmware.methodsTitle")}
-          </legend>
+          <legend class="text-sm font-semibold text-[var(--text)] mb-1">{t("firmware.methodsTitle")}</legend>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
             {methods.map(method => {
               const meta = METHOD_META[method];
@@ -616,22 +546,14 @@ export function FirmwareView() {
                   />
                   <span class="flex flex-col gap-1 min-w-0">
                     <span class="flex items-center gap-2 flex-wrap">
-                      <strong class="text-sm font-medium text-[var(--text)]">
-                        {t(meta.titleKey)}
-                      </strong>
+                      <strong class="text-sm font-medium text-[var(--text)]">{t(meta.titleKey)}</strong>
                       {meta.recommended && (
-                        <span class="text-[11px] font-medium text-[var(--accent)]">
-                          {t("common.recommended")}
-                        </span>
+                        <span class="text-[11px] font-medium text-[var(--accent)]">{t("common.recommended")}</span>
                       )}
                     </span>
-                    <small class="text-[13px] text-[var(--text-secondary)] leading-relaxed">
-                      {t(meta.descKey)}
-                    </small>
+                    <small class="text-[13px] text-[var(--text-secondary)] leading-relaxed">{t(meta.descKey)}</small>
                     {methodBlock && (
-                      <small class="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
-                        {methodBlock}
-                      </small>
+                      <small class="text-xs text-amber-700 dark:text-amber-300 mt-0.5">{methodBlock}</small>
                     )}
                   </span>
                 </label>
@@ -640,8 +562,13 @@ export function FirmwareView() {
           </div>
           {(selectedMethod === "ideas" || selectedMethod === "idea-release") && (
             <label class="flex items-start gap-3 text-sm text-[var(--text-secondary)] cursor-pointer">
-              <input type="checkbox" class="mt-1 accent-[var(--accent)]" disabled={busy}
-                checked={saveIdeaToNor.value} onChange={event => (saveIdeaToNor.value = event.currentTarget.checked)} />
+              <input
+                type="checkbox"
+                class="mt-1 accent-[var(--accent)]"
+                disabled={busy}
+                checked={saveIdeaToNor.value}
+                onChange={event => (saveIdeaToNor.value = event.currentTarget.checked)}
+              />
               <span>{t("firmware.ideaInstallNor")}</span>
             </label>
           )}
@@ -669,12 +596,7 @@ export function FirmwareView() {
           </Button>
 
           {prepared && (!online || !dataAvailable) && (
-            <Button
-              variant="secondary"
-              size="lg"
-              disabled={busy}
-              onClick={connectSelectedPort}
-            >
+            <Button variant="secondary" size="lg" disabled={busy} onClick={connectSelectedPort}>
               <PlugZap class="w-4 h-4" />
               {!online ? t(usesWebUsb.value ? "connection.connectAny" : "common.connect") : t("connection.connectData")}
             </Button>
@@ -692,13 +614,7 @@ export function FirmwareView() {
           {stages.map((stage, index) => (
             <Badge
               key={`${stage}-${index}`}
-              tone={
-                stage === "verified"
-                  ? "success"
-                  : index === stages.length - 1 && busy
-                    ? "accent"
-                    : "neutral"
-              }
+              tone={stage === "verified" ? "success" : index === stages.length - 1 && busy ? "accent" : "neutral"}
             >
               {stageLabel(stage, t)}
             </Badge>
@@ -711,9 +627,7 @@ export function FirmwareView() {
         <div
           id="install-result"
           class={`rounded-xl p-4 border flex flex-col gap-2.5 ${
-            result.kind === "success"
-              ? "border-emerald-500/35 bg-emerald-500/8"
-              : "border-rose-500/35 bg-rose-500/8"
+            result.kind === "success" ? "border-emerald-500/35 bg-emerald-500/8" : "border-rose-500/35 bg-rose-500/8"
           }`}
         >
           {result.kind === "success" ? (
@@ -732,12 +646,9 @@ export function FirmwareView() {
               </div>
               <p class="text-[13px] text-[var(--text-secondary)]">
                 {result.method === "idea-release"
-                  ? t(
-                      result.installedNor
-                        ? "firmware.resultIdeaReleaseNorBody"
-                        : "firmware.resultIdeaReleaseBody",
-                      { code: result.ideaCode ?? "" },
-                    )
+                  ? t(result.installedNor ? "firmware.resultIdeaReleaseNorBody" : "firmware.resultIdeaReleaseBody", {
+                      code: result.ideaCode ?? "",
+                    })
                   : result.method === "ideas"
                     ? t(result.installedNor ? "firmware.resultIdeasNorBody" : "firmware.resultIdeasBody")
                     : t("firmware.resultSuccessBody", {
