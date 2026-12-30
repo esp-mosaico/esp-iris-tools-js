@@ -78,12 +78,15 @@
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
     "typecheck:example": "pnpm --filter @esp-iris-tools/example-browser typecheck",
+    "typecheck:wired-flasher": "pnpm --filter @esp-iris-tools/wired-flasher typecheck && pnpm --filter @esp-iris-tools/example-wired-flasher typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
     "dev": "pnpm --filter @esp-iris-tools/example-browser dev",
+    "dev:wired-flasher": "pnpm --filter @esp-iris-tools/example-wired-flasher dev",
     "build:example": "pnpm --filter @esp-iris-tools/example-browser build",
+    "build:wired-flasher": "pnpm --filter @esp-iris-tools/example-wired-flasher build",
     "test:browser": "playwright test",
-    "check": "pnpm typecheck && pnpm typecheck:example && pnpm test && pnpm build && pnpm build:example",
+    "check": "pnpm typecheck && pnpm typecheck:example && pnpm typecheck:wired-flasher && pnpm test && pnpm build && pnpm build:example && pnpm build:wired-flasher",
     "prepack": "tsdown"
   },
   "dependencies": {

@@ -1,0 +1,24 @@
+{
+  "name": "@esp-iris-tools/example-wired-flasher",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@esp-iris-tools/wired-flasher": "workspace:*",
+    "lucide-preact": "^1.94.0",
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/w3c-web-serial": "catalog:",
+    "tailwindcss": "^4.3.5",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}

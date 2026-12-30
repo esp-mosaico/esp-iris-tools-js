@@ -266,6 +266,50 @@ importers:
         specifier: 'catalog:'
         version: 8.4.4(@types/node@24.19.2)(jiti@2.7.0)
 
+  examples/wired-flasher:
+    dependencies:
+      '@esp-iris-tools/wired-flasher':
+        specifier: workspace:*
+        version: link:../../packages/wired-flasher
+      lucide-preact:
+        specifier: ^1.94.0
+        version: 1.94.0(preact@11.3.0)
+      preact:
+        specifier: ^11.3.0
+        version: 11.3.0
+    devDependencies:
+      '@tailwindcss/vite':
+        specifier: ^4.3.5
+        version: 4.3.5(vite@8.4.4(@types/node@24.19.2)(jiti@2.7.0))
+      '@types/w3c-web-serial':
+        specifier: 'catalog:'
+        version: 1.0.9
+      tailwindcss:
+        specifier: ^4.3.5
+        version: 4.3.5
+      typescript:
+        specifier: 'catalog:'
+        version: 7.1.2
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.4(@types/node@24.19.2)(jiti@2.7.0)
+
+  packages/wired-flasher:
+    dependencies:
+      esp-iris-tools:
+        specifier: workspace:*
+        version: link:../..
+      fflate:
+        specifier: ^0.8.4
+        version: 0.8.4
+    devDependencies:
+      '@types/w3c-web-serial':
+        specifier: 'catalog:'
+        version: 1.0.9
+      typescript:
+        specifier: 'catalog:'
+        version: 7.1.2
+
 packages:
 
   '@jridgewell/gen-mapping@0.3.13':
