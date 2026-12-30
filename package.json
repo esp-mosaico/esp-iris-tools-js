@@ -9,8 +9,16 @@
     "webserial",
     "webusb"
   ],
+  "homepage": "https://github.com/esp-mosaico/esp-iris-tools-js#readme",
+  "bugs": {
+    "url": "https://github.com/esp-mosaico/esp-iris-tools-js/issues"
+  },
   "license": "Apache-2.0",
   "author": "",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/esp-mosaico/esp-iris-tools-js.git"
+  },
   "files": [
     "dist",
     "README.md",
@@ -69,7 +77,8 @@
         "types": "./dist/media.d.ts",
         "import": "./dist/media.js"
       }
-    }
+    },
+    "access": "public"
   },
   "scripts": {
     "lint": "oxlint",
@@ -84,9 +93,11 @@
     "dev": "pnpm --filter @esp-iris-tools/example-browser dev",
     "dev:mosaico-wired-flasher": "pnpm --filter @esp-iris-tools/example-mosaico-wired-flasher dev",
     "build:example": "pnpm --filter @esp-iris-tools/example-browser build",
-    "build:mosaico-wired-flasher": "pnpm --filter @esp-iris-tools/example-mosaico-wired-flasher build",
+    "build:mosaico-wired-flasher": "pnpm --filter @esp-iris-tools/mosaico-wired-flasher build && pnpm --filter @esp-iris-tools/example-mosaico-wired-flasher build",
     "test:browser": "playwright test",
-    "check": "pnpm typecheck && pnpm typecheck:example && pnpm typecheck:mosaico-wired-flasher && pnpm test && pnpm build && pnpm build:example && pnpm build:mosaico-wired-flasher",
+    "version:check": "node scripts/check-versions.mjs",
+    "release": "bumpp",
+    "check": "pnpm version:check && pnpm typecheck && pnpm typecheck:example && pnpm typecheck:mosaico-wired-flasher && pnpm test && pnpm build && pnpm build:example && pnpm build:mosaico-wired-flasher",
     "prepack": "tsdown"
   },
   "dependencies": {
@@ -97,6 +108,7 @@
     "@playwright/test": "^1.66.1",
     "@types/node": "^24.19.2",
     "@types/w3c-web-serial": "catalog:",
+    "bumpp": "^12.3.0",
     "oxfmt": "^0.85.0",
     "oxlint": "^1.100.0",
     "tsdown": "0.23.11",

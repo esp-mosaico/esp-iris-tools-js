@@ -1,8 +1,22 @@
 {
   "name": "@esp-iris-tools/mosaico-wired-flasher",
   "version": "0.1.2",
-  "private": true,
+  "description": "Browser Web Serial wired firmware flasher for Mosaico Vibe Mode devices",
+  "homepage": "https://github.com/esp-mosaico/esp-iris-tools-js/tree/master/packages/mosaico-wired-flasher",
+  "bugs": {
+    "url": "https://github.com/esp-mosaico/esp-iris-tools-js/issues"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/esp-mosaico/esp-iris-tools-js.git",
+    "directory": "packages/mosaico-wired-flasher"
+  },
+  "files": [
+    "dist"
+  ],
   "type": "module",
+  "sideEffects": false,
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
@@ -11,8 +25,21 @@
       "import": "./src/index.ts"
     }
   },
+  "publishConfig": {
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    },
+    "access": "public"
+  },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "prepack": "tsdown"
   },
   "dependencies": {
     "esp-iris-tools": "workspace:*",
@@ -20,6 +47,7 @@
   },
   "devDependencies": {
     "@types/w3c-web-serial": "catalog:",
+    "tsdown": "0.23.11",
     "typescript": "catalog:"
   }
 }
