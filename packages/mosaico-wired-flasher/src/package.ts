@@ -8,7 +8,13 @@ import {
   type InspectIdeaReleaseOptions,
 } from "esp-iris-tools/mosaico";
 import { crc32 } from "esp-iris-tools/protocol";
-import { isAbortError, throwIfAborted, WiredFlasherError } from "./errors";
+import {
+  isAbortError,
+  throwIfAborted,
+  WiredFlasherError,
+  type IncompatiblePackageReason,
+  type WiredFlasherErrorOptions,
+} from "./errors";
 
 const MAX_ARCHIVE_BYTES = 32 * 1024 * 1024;
 const MAX_ARCHIVE_ENTRIES = 64;
@@ -16,6 +22,7 @@ const MAX_ARCHIVE_ENTRIES = 64;
 export interface PreparedIdeaPackage {
   readonly kind: "bare-irisfw" | "idea-release";
   readonly name: string;
+  readonly localizedNames?: Readonly<Partial<Record<"zh-CN" | "en", string>>>;
   readonly author?: string;
   readonly ideaCode: string;
   readonly version: string;
@@ -36,14 +43,21 @@ export interface InspectWiredPackageOptions {
 export function generateBareIdeaCode(manifestSha256: string): string {
   const normalized = manifestSha256.trim().toLowerCase();
   if (!/^[0-9a-f]{5,}$/.test(normalized)) {
-    throw new WiredFlasherError("INCOMPATIBLE_PACKAGE", "Invalid manifest SHA-256 for bare IDEA code generation");
+    throw new WiredFlasherError("INCOMPATIBLE_PACKAGE", "Invalid manifest SHA-256 for bare IDEA code generation", {
+      reason: "invalid-manifest-hash",
+    });
   }
   return `d${normalized.slice(0, 5)}`;
 }
 
-function checkPackage(condition: unknown, message: string): asserts condition {
+function checkPackage(
+  condition: unknown,
+  message: string,
+  reason: IncompatiblePackageReason = "invalid-archive",
+  details?: WiredFlasherErrorOptions["details"],
+): asserts condition {
   if (!condition) {
-    throw new WiredFlasherError("INCOMPATIBLE_PACKAGE", message);
+    throw new WiredFlasherError("INCOMPATIBLE_PACKAGE", message, { reason, details });
   }
 }
 
@@ -55,7 +69,7 @@ function hasControlChars(text: string): boolean {
   return false;
 }
 
-function normalizeArchivePath(raw: string): string {
+function normalizeArchivePath(raw: string, reason: IncompatiblePackageReason = "invalid-archive"): string {
   const cleaned = raw.replace(/\\/g, "/");
   checkPackage(
     cleaned.length > 0 &&
@@ -64,12 +78,14 @@ function normalizeArchivePath(raw: string): string {
       !cleaned.includes(":") &&
       !hasControlChars(cleaned),
     "Unsafe archive member name",
+    reason,
   );
   const trimmed = cleaned.endsWith("/") ? cleaned.slice(0, -1) : cleaned;
   const segments = trimmed.split("/");
   checkPackage(
     segments.every(p => p !== "" && p !== "." && p !== ".."),
     "Unsafe archive member name",
+    reason,
   );
   return cleaned;
 }
@@ -222,9 +238,14 @@ function stripFileExtension(filename: string): string {
   return dot > 0 ? base.slice(0, dot) : base;
 }
 
-function parseDisplayPresentation(files: ReadonlyMap<string, Uint8Array>): { name?: string; iconBytes?: Uint8Array } {
+function parseDisplayPresentation(files: ReadonlyMap<string, Uint8Array>): {
+  name?: string;
+  localizedNames?: Readonly<Partial<Record<"zh-CN" | "en", string>>>;
+  iconBytes?: Uint8Array;
+} {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let name: string | undefined;
+  const localizedNames: Partial<Record<"zh-CN" | "en", string>> = {};
   let iconBytes: Uint8Array | undefined;
 
   for (const locale of ["zh-CN", "en"] as const) {
@@ -232,18 +253,21 @@ function parseDisplayPresentation(files: ReadonlyMap<string, Uint8Array>): { nam
     if (!raw) continue;
     try {
       const parsed = JSON.parse(decoder.decode(raw)) as Record<string, unknown>;
-      if (!name) {
-        if (
-          parsed.name &&
-          typeof parsed.name === "object" &&
-          !Array.isArray(parsed.name) &&
-          typeof (parsed.name as Record<string, unknown>).text === "string"
-        ) {
-          const text = ((parsed.name as Record<string, unknown>).text as string).trim();
-          if (text.length > 0) name = text;
-        } else if (typeof parsed.name === "string" && parsed.name.trim().length > 0) {
-          name = parsed.name.trim();
-        }
+      let localeName: string | undefined;
+      if (
+        parsed.name &&
+        typeof parsed.name === "object" &&
+        !Array.isArray(parsed.name) &&
+        typeof (parsed.name as Record<string, unknown>).text === "string"
+      ) {
+        const text = ((parsed.name as Record<string, unknown>).text as string).trim();
+        if (text.length > 0) localeName = text;
+      } else if (typeof parsed.name === "string" && parsed.name.trim().length > 0) {
+        localeName = parsed.name.trim();
+      }
+      if (localeName) {
+        localizedNames[locale] = localeName;
+        if (!name) name = localeName;
       }
       if (!iconBytes && typeof parsed.icon === "string" && parsed.icon.trim().length > 0) {
         const asset = files.get(`device/${locale}/${parsed.icon.trim()}`);
@@ -256,7 +280,11 @@ function parseDisplayPresentation(files: ReadonlyMap<string, Uint8Array>): { nam
     }
   }
 
-  return { name, iconBytes };
+  return {
+    name,
+    localizedNames: Object.keys(localizedNames).length > 0 ? localizedNames : undefined,
+    iconBytes,
+  };
 }
 
 async function inspectIdeaReleaseMap(
@@ -268,8 +296,8 @@ async function inspectIdeaReleaseMap(
   const files = stripCommonRoot(rawEntries);
   const manifest = files.get("manifest.json");
   const signature = files.get("manifest.sig");
-  checkPackage(manifest, "IDEA release package missing manifest.json");
-  checkPackage(signature, "IDEA release package missing manifest.sig");
+  checkPackage(manifest, "IDEA release package is missing manifest.json", "missing-manifest");
+  checkPackage(signature, "IDEA release package is missing manifest.sig", "missing-signature");
 
   const rest = new Map<string, Uint8Array>();
   for (const [path, content] of files) {
@@ -291,6 +319,7 @@ async function inspectIdeaReleaseMap(
   return {
     kind: "idea-release",
     name,
+    localizedNames: display.localizedNames,
     author: release.author,
     ideaCode: release.code,
     version: release.release,
@@ -312,7 +341,8 @@ async function inspectBareIrisFwBytes(
   if (!isIdeaBundleCompatible(bundle)) {
     throw new WiredFlasherError(
       "INCOMPATIBLE_PACKAGE",
-      "该 .irisfw 固件包不符合 ESP-Mosaico IDEA 规范（仅支持未签名的 ESP32-S31 普通应用包）",
+      "Bundle is not compatible with ESP-Mosaico IDEA requirements (unsigned ESP32-S31 application bundle required)",
+      { reason: "incompatible-bundle" },
     );
   }
 
@@ -346,7 +376,7 @@ export async function inspectWiredPackageBytes(
     const rawMembers = await unzipArchiveBounded(bytes, options.signal);
     const normalizedMembers = stripCommonRoot(rawMembers);
     const manifestBytes = normalizedMembers.get("manifest.json");
-    checkPackage(manifestBytes && manifestBytes.length > 0, "安装包缺少 manifest.json");
+    checkPackage(manifestBytes && manifestBytes.length > 0, "Package is missing manifest.json", "missing-manifest");
 
     let schema: unknown;
     try {
@@ -356,7 +386,10 @@ export async function inspectWiredPackageBytes(
       >;
       schema = parsed?.schema;
     } catch (error) {
-      throw new WiredFlasherError("INCOMPATIBLE_PACKAGE", "manifest.json 不是有效的 JSON", error);
+      throw new WiredFlasherError("INCOMPATIBLE_PACKAGE", "manifest.json is not valid JSON", {
+        cause: error,
+        reason: "invalid-manifest-json",
+      });
     }
 
     if (schema === "mosaico-ideas/device-release/1") {
@@ -366,11 +399,17 @@ export async function inspectWiredPackageBytes(
       return await inspectBareIrisFwBytes(bytes, filename, options);
     }
 
-    throw new WiredFlasherError("INCOMPATIBLE_PACKAGE", `不支持的安装包格式: ${String(schema ?? "unknown")}`);
+    const schemaLabel = String(schema ?? "unknown");
+    throw new WiredFlasherError("INCOMPATIBLE_PACKAGE", `Unsupported package schema: ${schemaLabel}`, {
+      reason: "unsupported-schema",
+      details: { schema: schemaLabel },
+    });
   } catch (error) {
     if (isAbortError(error) || options.signal?.aborted) throw error;
     if (error instanceof WiredFlasherError) throw error;
-    throw new WiredFlasherError("INCOMPATIBLE_PACKAGE", error instanceof Error ? error.message : String(error), error);
+    throw new WiredFlasherError("INCOMPATIBLE_PACKAGE", error instanceof Error ? error.message : String(error), {
+      cause: error,
+    });
   }
 }
 
@@ -391,7 +430,11 @@ export async function inspectWiredPackageFolder(
   throwIfAborted(options.signal);
   try {
     const list = Array.from(files);
-    checkPackage(list.length > 0 && list.length <= MAX_ARCHIVE_ENTRIES, "IDEA 文件夹文件数量无效");
+    checkPackage(
+      list.length > 0 && list.length <= MAX_ARCHIVE_ENTRIES,
+      "Invalid number of files in IDEA release folder",
+      "invalid-folder-entries",
+    );
     let total = 0;
     const rawFiles = new Map<string, Uint8Array>();
     let rootName = "idea-release";
@@ -403,10 +446,14 @@ export async function inspectWiredPackageFolder(
         const first = file.webkitRelativePath.replace(/\\/g, "/").split("/")[0];
         if (first) rootName = first;
       }
-      const rel = normalizeArchivePath(rawPath);
-      checkPackage(!rel.endsWith("/") && !rawFiles.has(rel), "IDEA 文件夹包含重复或无效路径");
+      const rel = normalizeArchivePath(rawPath, "invalid-folder-path");
+      checkPackage(
+        !rel.endsWith("/") && !rawFiles.has(rel),
+        "IDEA release folder contains duplicate or invalid paths",
+        "invalid-folder-path",
+      );
       total += file.size;
-      checkPackage(total <= MAX_ARCHIVE_BYTES, "IDEA 文件夹超过 32 MiB 限制");
+      checkPackage(total <= MAX_ARCHIVE_BYTES, "IDEA release folder exceeds 32 MiB limit", "folder-too-large");
       rawFiles.set(rel, new Uint8Array(await file.arrayBuffer()));
     }
 
@@ -414,6 +461,8 @@ export async function inspectWiredPackageFolder(
   } catch (error) {
     if (isAbortError(error) || options.signal?.aborted) throw error;
     if (error instanceof WiredFlasherError) throw error;
-    throw new WiredFlasherError("INCOMPATIBLE_PACKAGE", error instanceof Error ? error.message : String(error), error);
+    throw new WiredFlasherError("INCOMPATIBLE_PACKAGE", error instanceof Error ? error.message : String(error), {
+      cause: error,
+    });
   }
 }

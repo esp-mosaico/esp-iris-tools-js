@@ -1,11 +1,15 @@
+import { useI18n } from "../i18n";
+
 export function VibeModeGuideIllustration() {
+  const { t } = useI18n();
+
   return (
     <svg
       viewBox="0 0 560 196"
       fill="none"
       class="w-full h-full max-w-[560px]"
       role="img"
-      aria-label="进入 Vibe Mode 并通过 USB 连接电脑示意图"
+      aria-label={t("illustration.ariaLabel")}
     >
       {/* Left: Mosaico device showing Vibe Mode splash */}
       <g transform="translate(72, 16)">
@@ -56,7 +60,7 @@ export function VibeModeGuideIllustration() {
             stroke-linejoin="round"
           />
           <text x="10" y="14" fill="#666666" font-size="9.5" font-family="PingFang SC, Microsoft YaHei, sans-serif">
-            长按「电源键」
+            {t("illustration.holdPower")}
           </text>
         </g>
       </g>

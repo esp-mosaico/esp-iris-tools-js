@@ -29,6 +29,7 @@ import {
 import type { PreparedIdeaPackage } from "./package";
 
 export type VibeChannel = "data" | "console";
+export type InstallStage = "staging" | "saving-idea" | "checking-nand" | "verified";
 
 export interface ProbeResult {
   readonly vibeChannel: VibeChannel;
@@ -38,9 +39,8 @@ export interface ProbeResult {
 }
 
 export interface InstallProgress {
-  readonly stage: string;
+  readonly stage: InstallStage;
   readonly percent: number;
-  readonly label: string;
   readonly bytesWritten?: number;
   readonly bytesTotal?: number;
 }
@@ -102,7 +102,7 @@ const DEFAULT_VIBE_HANDSHAKE_TIMEOUT_MS = 2500;
 const VIBE_MODE_FIRMWARE_ROLE = 2;
 const ESP_ERR_NOT_FOUND = 0x105;
 const ESP_ERR_NOT_SUPPORTED = 0x106;
-const VIBE_UPGRADE_MESSAGE = "请升级 Vibe Mode 至 0.6.0 或更高版本以使用此功能";
+const VIBE_UPGRADE_MESSAGE = "Vibe Mode 0.6.0 or higher is required for this feature";
 
 function defaultCreateIrisClient(options: {
   handshakeTimeoutMs: number;
@@ -126,15 +126,11 @@ async function ensurePortClosed(port: SerialPortLike | null): Promise<void> {
   }
 }
 
-function mapVibeProgress(
-  stage: "staging" | "saving-idea" | "checking-nand" | "verified",
-  progress?: NandProgress,
-): InstallProgress {
+function mapVibeProgress(stage: InstallStage, progress?: NandProgress): InstallProgress {
   const ratio = progress && progress.total > 0 ? Math.max(0, Math.min(1, progress.bytes / progress.total)) : 0;
   if (stage === "staging") {
     return {
       stage,
-      label: "正在传输应用…",
       percent: ratio * 70,
       bytesWritten: progress?.bytes,
       bytesTotal: progress?.total,
@@ -143,7 +139,6 @@ function mapVibeProgress(
   if (stage === "saving-idea") {
     return {
       stage,
-      label: "正在保存应用…",
       percent: 70 + ratio * 20,
       bytesWritten: progress?.bytes,
       bytesTotal: progress?.total,
@@ -152,7 +147,6 @@ function mapVibeProgress(
   if (stage === "checking-nand") {
     return {
       stage,
-      label: "正在校验文件…",
       percent: 90 + ratio * 8,
       bytesWritten: progress?.bytes,
       bytesTotal: progress?.total,
@@ -160,7 +154,6 @@ function mapVibeProgress(
   }
   return {
     stage: "verified",
-    label: "烧录完成",
     percent: 100,
   };
 }
@@ -189,7 +182,7 @@ export class WiredFlashSession {
 
   private emitLog(entry: WiredFlashLogEntry): void {
     if (this.options.mirrorToConsole !== false) {
-      const formatted = `[wired-flasher:${entry.source}] ${entry.message}`;
+      const formatted = `[mosaico-wired-flasher:${entry.source}] ${entry.message}`;
       if (entry.level === "error") console.error(formatted);
       else if (entry.level === "warn") console.warn(formatted);
       else console.info(formatted);
@@ -211,7 +204,7 @@ export class WiredFlashSession {
     if (!serial || typeof serial.requestPort !== "function") {
       throw new WiredFlasherError(
         "UNSUPPORTED_BROWSER",
-        "当前浏览器不支持 Web Serial API，请使用桌面版 Chrome 或 Edge 并通过 HTTPS 访问",
+        "Web Serial API is unavailable; use desktop Chrome or Edge over HTTPS or localhost",
       );
     }
 
@@ -224,13 +217,13 @@ export class WiredFlashSession {
         (error instanceof DOMException && error.name === "NotFoundError") ||
         (error && typeof error === "object" && (error as { name?: string }).name === "NotFoundError")
       ) {
-        throw new WiredFlasherError("USER_CANCELLED", "已取消选择串口设备", error);
+        throw new WiredFlasherError("USER_CANCELLED", "Serial port selection cancelled", { cause: error });
       }
       if (error instanceof WiredFlasherError) throw error;
       throw new WiredFlasherError(
         "PROBE_FAILED",
-        `选择串口失败: ${error instanceof Error ? error.message : String(error)}`,
-        error,
+        `Failed to select serial port: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
       );
     }
   }
@@ -286,7 +279,7 @@ export class WiredFlashSession {
         this.log("warn", "iris", `Vibe Mode IDEA import RPC 0x1202/12 unavailable (${error.message}); disconnecting`);
         await client.close().catch(() => {});
         await ensurePortClosed(port);
-        throw new WiredFlasherError("IDEA_IMPORT_UNSUPPORTED", VIBE_UPGRADE_MESSAGE, error);
+        throw new WiredFlasherError("IDEA_IMPORT_UNSUPPORTED", VIBE_UPGRADE_MESSAGE, { cause: error });
       }
       this.log(
         "warn",
@@ -368,14 +361,16 @@ export class WiredFlashSession {
       );
       await irisClient.close().catch(() => {});
       await ensurePortClosed(port);
-      throw new WiredFlasherError("PROBE_FAILED", "未检测到 Vibe Mode 设备");
+      throw new WiredFlasherError("PROBE_FAILED", "No Vibe Mode device detected on the selected serial port");
     } catch (error) {
       if (error instanceof WiredFlasherError) throw error;
       await irisClient.close().catch(() => {});
       await ensurePortClosed(port);
       if (isAbortError(error) || options.signal?.aborted) throw error;
       this.log("error", "iris", `Vibe Mode probe failed: ${error instanceof Error ? error.message : String(error)}`);
-      throw new WiredFlasherError("PROBE_FAILED", "未检测到 Vibe Mode 设备", error);
+      throw new WiredFlasherError("PROBE_FAILED", "No Vibe Mode device detected on the selected serial port", {
+        cause: error,
+      });
     }
   }
 
@@ -384,13 +379,13 @@ export class WiredFlashSession {
     const client = this.irisClient;
     const probe = this.lastProbe;
     if (!client || !probe) {
-      throw new WiredFlasherError("FLASH_FAILED", "尚未连接 Vibe Mode 设备");
+      throw new WiredFlasherError("FLASH_FAILED", "No active Vibe Mode device connection");
     }
 
     const mosaico = this.resolveMosaicoInstaller(client);
 
-    let currentStage: "staging" | "saving-idea" | "checking-nand" | "verified" = "staging";
-    const reportStage = (stage: "staging" | "saving-idea" | "checking-nand" | "verified") => {
+    let currentStage: InstallStage = "staging";
+    const reportStage = (stage: InstallStage) => {
       currentStage = stage;
       this.log("info", "iris", `Vibe Mode install stage: ${stage}`);
       options.onProgress?.(mapVibeProgress(stage));
@@ -409,7 +404,11 @@ export class WiredFlashSession {
     try {
       if (pkg.kind === "idea-release") {
         if (!pkg.release) {
-          throw new WiredFlasherError("INCOMPATIBLE_PACKAGE", "IDEA Release 包缺少已校验的发布对象");
+          throw new WiredFlasherError(
+            "INCOMPATIBLE_PACKAGE",
+            "Prepared IDEA release package is missing verified release metadata",
+            { reason: "missing-prepared-artifact" },
+          );
         }
         await mosaico.importIdeaRelease(pkg.release, {
           installNor: false,
@@ -419,7 +418,11 @@ export class WiredFlashSession {
         });
       } else {
         if (!pkg.bundle) {
-          throw new WiredFlasherError("INCOMPATIBLE_PACKAGE", ".irisfw 安装包缺少已校验的固件包对象");
+          throw new WiredFlasherError(
+            "INCOMPATIBLE_PACKAGE",
+            "Prepared .irisfw package is missing verified firmware bundle",
+            { reason: "missing-prepared-artifact" },
+          );
         }
         await mosaico.saveToIdeas(pkg.bundle, {
           installNor: false,

@@ -1,5 +1,5 @@
 {
-  "name": "@esp-iris-tools/wired-flasher",
+  "name": "@esp-iris-tools/mosaico-wired-flasher",
   "version": "0.1.0",
   "private": true,
   "type": "module",
