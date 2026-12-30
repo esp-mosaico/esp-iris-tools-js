@@ -3,5 +3,5 @@
   "categories": {
     "correctness": "error"
   },
-  "ignorePatterns": ["dist", "examples/browser/dist"]
+  "ignorePatterns": ["dist", "examples/browser/dist", "packages/wired-flasher/dist", "examples/wired-flasher/dist"]
 }
