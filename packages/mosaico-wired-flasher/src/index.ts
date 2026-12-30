@@ -11,9 +11,11 @@ export {
 export {
   WiredFlasherError,
   mapInstallError,
+  type IncompatiblePackageReason,
   type WiredFlashLogEntry,
   type WiredFlashLogFn,
   type WiredFlasherErrorCode,
+  type WiredFlasherErrorOptions,
 } from "./errors";
 export {
   generateBareIdeaCode,
@@ -28,6 +30,7 @@ export {
   type InstallProgress,
   type InstallResult,
   type InstallSessionOptions,
+  type InstallStage,
   type IrisClientLike,
   type MosaicoInstallerLike,
   type ProbeOptions,

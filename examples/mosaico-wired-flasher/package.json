@@ -1,5 +1,5 @@
 {
-  "name": "@esp-iris-tools/example-wired-flasher",
+  "name": "@esp-iris-tools/example-mosaico-wired-flasher",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@esp-iris-tools/wired-flasher": "workspace:*",
+    "@esp-iris-tools/mosaico-wired-flasher": "workspace:*",
+    "@preact/signals": "^2.12.0",
+    "i18next": "^27.2.16",
     "lucide-preact": "^1.94.0",
     "preact": "^11.3.0"
   },

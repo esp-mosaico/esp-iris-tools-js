@@ -1,6 +1,6 @@
 packages:
   - "examples/*"
-  - "packages/wired-flasher"
+  - "packages/mosaico-wired-flasher"
 
 catalog:
   "@types/w3c-web-serial": "^1.0.9"

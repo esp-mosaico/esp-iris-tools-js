@@ -1,7 +1,7 @@
 import { DeviceError, FileServiceError, FileStatus } from "esp-iris-tools";
 
 /**
- * Structured error codes emitted by `@esp-iris-tools/wired-flasher`.
+ * Structured error codes emitted by `@esp-iris-tools/mosaico-wired-flasher`.
  * Unmapped transport/device errors are passed through directly without wrapping.
  */
 export type WiredFlasherErrorCode =
@@ -32,6 +32,30 @@ export type WiredFlasherErrorCode =
   /** Session precondition failed (e.g. install invoked without an active connection). */
   | "FLASH_FAILED";
 
+/**
+ * Fine-grained machine-readable reasons for `INCOMPATIBLE_PACKAGE` errors,
+ * allowing callers and UIs to localize failure diagnostics without parsing error messages.
+ */
+export type IncompatiblePackageReason =
+  | "invalid-manifest-hash"
+  | "invalid-archive"
+  | "missing-manifest"
+  | "missing-signature"
+  | "invalid-manifest-json"
+  | "unsupported-schema"
+  | "incompatible-bundle"
+  | "invalid-folder-entries"
+  | "invalid-folder-path"
+  | "folder-too-large"
+  | "missing-prepared-artifact"
+  | "device-rejected";
+
+export interface WiredFlasherErrorOptions {
+  cause?: unknown;
+  reason?: IncompatiblePackageReason;
+  details?: Readonly<Record<string, string | number>>;
+}
+
 const FACTORY_IDEAS_ERR_STORAGE_FULL = 0x7a01;
 const FACTORY_IDEAS_ERR_NO_COMPATIBLE_RELEASE = 0x7a02;
 const FACTORY_IDEAS_ERR_STORAGE_IO = 0x7a03;
@@ -42,13 +66,17 @@ const ESP_ERR_INVALID_STATE = 0x103;
 
 export class WiredFlasherError extends Error {
   readonly code: WiredFlasherErrorCode;
+  readonly reason?: IncompatiblePackageReason;
+  readonly details?: Readonly<Record<string, string | number>>;
   override readonly cause?: unknown;
 
-  constructor(code: WiredFlasherErrorCode, message: string, cause?: unknown) {
-    super(message, cause !== undefined ? { cause } : undefined);
+  constructor(code: WiredFlasherErrorCode, message: string, options?: WiredFlasherErrorOptions) {
+    super(message, options?.cause !== undefined ? { cause: options.cause } : undefined);
     this.name = "WiredFlasherError";
     this.code = code;
-    this.cause = cause;
+    this.reason = options?.reason;
+    this.details = options?.details;
+    this.cause = options?.cause;
   }
 }
 
@@ -62,13 +90,13 @@ export function mapInstallError(error: unknown): WiredFlasherError | null {
   if (error instanceof FileServiceError) {
     switch (error.status) {
       case FileStatus.NO_SPACE:
-        return new WiredFlasherError("STORAGE_FULL", error.message, error);
+        return new WiredFlasherError("STORAGE_FULL", error.message, { cause: error });
       case FileStatus.IO:
-        return new WiredFlasherError("STORAGE_IO_ERROR", error.message, error);
+        return new WiredFlasherError("STORAGE_IO_ERROR", error.message, { cause: error });
       case FileStatus.HASH_MISMATCH:
-        return new WiredFlasherError("HASH_MISMATCH", error.message, error);
+        return new WiredFlasherError("HASH_MISMATCH", error.message, { cause: error });
       case FileStatus.BUSY:
-        return new WiredFlasherError("DEVICE_BUSY", error.message, error);
+        return new WiredFlasherError("DEVICE_BUSY", error.message, { cause: error });
       default:
         return null;
     }
@@ -77,19 +105,22 @@ export function mapInstallError(error: unknown): WiredFlasherError | null {
   if (error instanceof DeviceError) {
     switch (error.deviceCode >>> 0) {
       case FACTORY_IDEAS_ERR_STORAGE_FULL:
-        return new WiredFlasherError("STORAGE_FULL", error.message, error);
+        return new WiredFlasherError("STORAGE_FULL", error.message, { cause: error });
       case FACTORY_IDEAS_ERR_NO_COMPATIBLE_RELEASE:
-        return new WiredFlasherError("INCOMPATIBLE_PACKAGE", error.message, error);
+        return new WiredFlasherError("INCOMPATIBLE_PACKAGE", error.message, {
+          cause: error,
+          reason: "device-rejected",
+        });
       case FACTORY_IDEAS_ERR_STORAGE_IO:
-        return new WiredFlasherError("STORAGE_IO_ERROR", error.message, error);
+        return new WiredFlasherError("STORAGE_IO_ERROR", error.message, { cause: error });
       case FACTORY_IDEAS_ERR_HASH:
-        return new WiredFlasherError("HASH_MISMATCH", error.message, error);
+        return new WiredFlasherError("HASH_MISMATCH", error.message, { cause: error });
       case FACTORY_IDEAS_ERR_LIBRARY_FULL:
-        return new WiredFlasherError("LIBRARY_FULL", error.message, error);
+        return new WiredFlasherError("LIBRARY_FULL", error.message, { cause: error });
       case FACTORY_IDEAS_ERR_SIGNATURE:
-        return new WiredFlasherError("SIGNATURE_INVALID", error.message, error);
+        return new WiredFlasherError("SIGNATURE_INVALID", error.message, { cause: error });
       case ESP_ERR_INVALID_STATE:
-        return new WiredFlasherError("DEVICE_BUSY", error.message, error);
+        return new WiredFlasherError("DEVICE_BUSY", error.message, { cause: error });
       default:
         return null;
     }

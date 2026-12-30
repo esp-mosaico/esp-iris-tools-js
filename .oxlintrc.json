@@ -3,5 +3,10 @@
   "categories": {
     "correctness": "error"
   },
-  "ignorePatterns": ["dist", "examples/browser/dist", "packages/wired-flasher/dist", "examples/wired-flasher/dist"]
+  "ignorePatterns": [
+    "dist",
+    "examples/browser/dist",
+    "packages/mosaico-wired-flasher/dist",
+    "examples/mosaico-wired-flasher/dist"
+  ]
 }

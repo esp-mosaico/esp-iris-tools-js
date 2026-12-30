@@ -26,7 +26,7 @@ import {
   type InstallProgress,
   type IrisClientLike,
   type WiredFlashLogEntry,
-} from "../packages/wired-flasher/src/index";
+} from "../packages/mosaico-wired-flasher/src/index";
 import { bundleFixture } from "./helpers/bundle";
 
 function createMosaicoBareFixture(
@@ -278,11 +278,20 @@ describe("1. Bare .irisfw inspection & IDEA code generation", () => {
     expect(pkg.iconBytes).toBeUndefined();
   });
 
-  it("inspectWiredPackageBytes rejects non-Mosaico .irisfw bundles", async () => {
+  it("inspectWiredPackageBytes rejects non-Mosaico .irisfw bundles with structured reason", async () => {
     const incompatible = bundleFixture();
     await expect(inspectWiredPackageBytes(incompatible.archive, "bad.irisfw")).rejects.toMatchObject({
       name: "WiredFlasherError",
       code: "INCOMPATIBLE_PACKAGE",
+      reason: "incompatible-bundle",
+    });
+
+    const badSchemaZip = zipSync({ "manifest.json": utf8.encode(JSON.stringify({ schema: "unknown/99" })) });
+    await expect(inspectWiredPackageBytes(badSchemaZip, "bad.zip")).rejects.toMatchObject({
+      name: "WiredFlasherError",
+      code: "INCOMPATIBLE_PACKAGE",
+      reason: "unsupported-schema",
+      details: { schema: "unknown/99" },
     });
   });
 });
@@ -304,6 +313,7 @@ describe("2. Signed IDEA Release .zip inspection", () => {
     expect(pkg.ideaCode).toBe("042731");
     expect(pkg.author).toBe("Mosaico Studio");
     expect(pkg.name).toBe("桌面时钟");
+    expect(pkg.localizedNames).toEqual({ "zh-CN": "桌面时钟", en: "Desk Clock" });
     expect(pkg.version).toBe("2.4.0");
     expect(pkg.iconBytes).toEqual(fixture.zhIconPng);
     expect(pkg.release?.signatureVerified).toBe(true);
@@ -723,7 +733,8 @@ describe("4. WiredFlashSession Vibe Mode probe, install, error mapping, and disc
       installedNor: false,
       vibeChannel: "data",
     });
-    expect(bareProgress.at(-1)?.percent).toBe(100);
+    expect(bareProgress.at(-1)).toEqual({ stage: "verified", percent: 100 });
+    expect("label" in bareProgress[0]!).toBe(false);
 
     const releaseFixture = await createSignedIdeaReleaseZipFixture({ code: "042731" });
     const releasePkg = await inspectWiredPackageBytes(releaseFixture.zipBytes, "clock.zip");
@@ -738,7 +749,7 @@ describe("4. WiredFlashSession Vibe Mode probe, install, error mapping, and disc
     });
 
     expect(logs.length).toBeGreaterThan(0);
-    expect(infoSpy.mock.calls.some(args => String(args[0]).includes("[wired-flasher:iris]"))).toBe(true);
+    expect(infoSpy.mock.calls.some(args => String(args[0]).includes("[mosaico-wired-flasher:iris]"))).toBe(true);
 
     await session.disconnect();
     await session.disconnect();
