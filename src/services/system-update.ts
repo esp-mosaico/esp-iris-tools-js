@@ -6,13 +6,17 @@ import { Capability, Channel, SystemUpdateType as U } from "../protocol/constant
 import type { Frame } from "../protocol/frame";
 import type { IrisSession, RequestOptions } from "../session/session";
 import { dataSessionProvider, type DataSessionProvider, type SessionProvider } from "./control";
+/** Progress payload emitted during `SystemUpdateService.transfer()`. */
 export interface UpdateProgress { stage: "preparing" | "erasing" | "transferring" | "verifying" | "committing"; bytes: number; total: number; componentId?: number; }
+/** Options for `SystemUpdateService.transfer()`. */
 export interface UpdateOptions extends RequestOptions { operationId?: Uint8Array; onProgress?: (progress: UpdateProgress) => void; }
+/** Receipt returned after transferring an `.irisfw` bundle; does not guarantee post-reboot acceptance. */
 export interface UpdateReceipt { operationId: string; jobId: number; bytes: number; completion: "commit-response" | "device-status" | "unknown"; }
 function response(frame: Frame, type: number, id?: Uint8Array): Reader {
   check(frame.channel === Channel.SYSTEM_UPDATE && frame.type === type, "Unexpected System Update response");
   const r = new Reader(frame.payload); if (id) check(equal(r.take(16), id), "Update operation mismatch"); return r;
 }
+/** Lower-level `.irisfw` System Update transfer, status, and inventory service. */
 export class SystemUpdateService {
   private operation = new Mutex();
   constructor(private readonly getSession: SessionProvider, private readonly acquireData: DataSessionProvider = dataSessionProvider(getSession)) {}
@@ -23,13 +27,16 @@ export class SystemUpdateService {
     check(phase <= 7 && completedComponents <= componentCount, "Invalid System Update status");
     return { operationId, jobId, phase, componentCount, completedComponents, activeComponentId, bytesReceived, bytesTotal, result };
   }
+  /** Queries current System Update state from the device. */
   status(options: RequestOptions = {}) { return this.sessionStatus(this.getSession("any", Capability.SYSTEM_UPDATE), options); }
+  /** Queries installed layout, bootloader/partition-table hashes, and last update operation record. */
   async inventory(options: RequestOptions = {}) {
     const s = this.getSession("any", Capability.SYSTEM_INVENTORY);
     const f = await s.request(Channel.SYSTEM_UPDATE, U.INVENTORY, undefined, { ...options, readOnly: true }); const r = response(f, U.INVENTORY_RESPONSE);
     const flags = r.u32(), layoutVersion = r.u32(), bootloader = hex(r.take(32)), table = hex(r.take(32)), lastOperationId = hex(r.take(16)), lastResult = r.i32(); r.end();
     return { flags, layoutVersion, bootloaderSha256: flags & 1 ? bootloader : undefined, partitionTableSha256: flags & 2 ? table : undefined, lastOperationId: flags & 4 ? lastOperationId : undefined, lastResult };
   }
+  /** Transfers an inspected `.irisfw` bundle to Recovery over a data link. */
   transfer(bundle: IrisFwBundle, options: UpdateOptions = {}): Promise<UpdateReceipt> {
     return this.operation.run(() => this.perform(bundle, options), options.signal);
   }

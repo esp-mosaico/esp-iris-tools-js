@@ -6,11 +6,14 @@ import { crc32, type Frame } from "../protocol/frame";
 import type { RequestOptions } from "../session/session";
 import { dataSessionProvider, type DataSessionProvider, type SessionProvider } from "./control";
 import { MediaFrameAssembler, type MediaFrame } from "../media/frames";
+/** Image or audio format geometry negotiated on media channels. */
 export interface MediaDescription { x: number; y: number; width: number; height: number; stride: number; format: number; quality: number; }
+/** Single media chunk yielded by `MediaService.mirror()`. */
 export interface MediaChunk {
   streamId: number; frameId: number; monotonicUs: bigint; dropped: number; flags: number;
   description: MediaDescription; bytes: Uint8Array; sequence?: number; frameDescription?: MediaDescription;
 }
+/** Options for starting a continuous media mirror stream. */
 export interface MirrorOptions extends RequestOptions { fps?: number; onOpen?: (description: MediaDescription, streamId: number) => void; }
 function encodeDescription(d: Partial<MediaDescription>): Uint8Array {
   return new Writer().u16(d.x ?? 0).u16(d.y ?? 0).u16(d.width ?? 0).u16(d.height ?? 0).u32(d.stride ?? 0).u16(d.format ?? 1).u16(d.quality ?? 0).finish();
@@ -18,9 +21,11 @@ function encodeDescription(d: Partial<MediaDescription>): Uint8Array {
 function description(r: Reader): MediaDescription {
   return { x: r.u16(), y: r.u16(), width: r.u16(), height: r.u16(), stride: r.u32(), format: r.u16(), quality: r.u16() };
 }
+/** Screenshot capture and credit-managed screen, image, and audio streaming service. */
 export class MediaService {
   private active = new Set<number>();
   constructor(private readonly getSession: SessionProvider, private readonly acquireData: DataSessionProvider = dataSessionProvider(getSession)) {}
+  /** Captures a single screenshot with CRC32 verification; stops if a screen mirror is active. */
   async screenshot(requested: Partial<MediaDescription> = {}, options: RequestOptions & { maxBytes?: number; path?: "auto" | "control" | "data" } = {}) {
     check(!this.active.has(Channel.SCREEN), "Stop the active screen mirror before taking a snapshot");
     let s, release: () => void;
@@ -95,6 +100,7 @@ export class MediaService {
       }
     } finally { try { await stop?.(); } finally { release?.(); this.active.delete(channel); } }
   }
+  /** Streams and reassembles complete `SCREEN` or `IMAGE` frames from `mirror()` chunks. */
   async *frames(channel: number = Channel.SCREEN, requested: Partial<MediaDescription> = {},
     options: MirrorOptions & { maxFrameBytes?: number } = {}): AsyncGenerator<MediaFrame> {
     check(channel === Channel.SCREEN || channel === Channel.IMAGE, "Image frames require SCREEN or IMAGE channel");

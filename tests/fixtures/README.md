@@ -1,6 +1,6 @@
 # Compatibility fixtures
 
-- `golden_vectors.json`: unchanged ESP-Iris 0.2 normative vectors (Apache-2.0); see root NOTICE for source and specification digest.
+- `golden_vectors.json`: unchanged ESP-Iris 0.3.0 normative vectors (Apache-2.0); see root NOTICE for source and specification digest.
 - `python-unsigned.irisfw`, `python-signed.irisfw`: synthetic, non-bootable ESP application descriptor fixtures, produced by Python `zipfile` and `cryptography`.
 - `python-public.pem`: verification-only public key; the ephemeral signing private key is discarded.
 - `generate.py`: optional fixture regeneration, requiring Python and cryptography. No Python dependencies are needed to run the SDK test suite.

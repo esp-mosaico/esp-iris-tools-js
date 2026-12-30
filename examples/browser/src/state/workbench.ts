@@ -1329,7 +1329,7 @@ export function getDeviceStatusFieldPresence(status: DeviceStatus | undefined, t
 
 export const StatusTags = TlvTag;
 
-// Clean up open serial links and media streams on tab unload.
+// Clean up open device links and media streams on tab unload.
 if (typeof window !== "undefined") {
   window.addEventListener("pagehide", () => {
     activeController?.abort();

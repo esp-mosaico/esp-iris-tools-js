@@ -5,6 +5,7 @@ import { advances } from "../protocol/frame";
 import type { MediaChunk } from "../services/media";
 import { MediaFormat } from "./frames";
 
+/** Decodes interleaved little-endian 16-bit PCM bytes into planar `Float32Array` channels. */
 export function decodePcm16(chunk: Pick<MediaChunk, "description" | "bytes">) {
   const d = chunk.description, sampleRate = d.width, channels = d.height;
   check(d.format === MediaFormat.PCM_S16LE && sampleRate >= 8000 && sampleRate <= 65535 && channels >= 1 && channels <= 8, "Invalid PCM description");
@@ -17,6 +18,7 @@ export function decodePcm16(chunk: Pick<MediaChunk, "description" | "bytes">) {
   return { sampleRate, channels, frames, samples };
 }
 
+/** Configuration options for `MediaAudioPlayer`. */
 export interface AudioPlayerOptions { context?: AudioContext; maxBufferedSeconds?: number; }
 /** Bounded Web Audio playback. Call start() directly from a user gesture. */
 export class MediaAudioPlayer {
@@ -37,7 +39,9 @@ export class MediaAudioPlayer {
     this.maxBufferedSeconds = options.maxBufferedSeconds ?? 0.5;
     check(this.maxBufferedSeconds >= 0.05 && this.maxBufferedSeconds <= 5, "Invalid audio buffer duration");
   }
+  /** Currently queued audio playback duration in seconds. */
   get bufferedSeconds(): number { return this.context ? Math.max(0, this.nextTime - this.context.currentTime) : 0; }
+  /** Initializes or resumes the underlying `AudioContext`; must be called from a user gesture. */
   async start(): Promise<void> {
     throwIfAborted(this.lifetime.signal);
     this.context ??= new AudioContext();
@@ -52,6 +56,7 @@ export class MediaAudioPlayer {
     if (this.decoder && this.decoder.state !== "closed") this.decoder.close();
     this.decoder = undefined; this.decoderKey = undefined; this.decoderError = undefined;
   }
+  /** Decodes and schedules a `PCM_S16LE` or raw `OPUS` audio chunk for playback. */
   async write(chunk: MediaChunk, signal?: AbortSignal): Promise<void> {
     // Link cancellation to close without requiring AbortSignal.any support.
     const scope = new AbortController(), abort = () => scope.abort(signal?.aborted ? signal.reason : this.lifetime.signal.reason);
@@ -126,6 +131,7 @@ export class MediaAudioPlayer {
       }
     } catch (error) { this.clearAudio(); this.resetCodec(); throw error; }
   }
+  /** Stops scheduled audio sources, closes any Opus decoder, and closes an owned `AudioContext`. */
   async close(): Promise<void> {
     if (this.lifetime.signal.aborted) return;
     this.lifetime.abort(new DOMException("Audio player closed", "AbortError"));

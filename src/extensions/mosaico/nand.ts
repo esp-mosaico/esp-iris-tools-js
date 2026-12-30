@@ -8,7 +8,9 @@ import { equal, hex, utf8 } from "../../protocol/bytes";
 import { acceptBoot, bundleTarget, validateBundleInventory, validateCompatibility, validateDuration, withinDeadline, type Compatibility, type Inventory, type Reconnect } from "../../workflows/acceptance";
 import { recoveryVersionSatisfies } from "./version";
 
+/** Cumulative byte progress for NAND staging, verification, and IDEA copy phases. */
 export interface NandProgress { stage: "staging" | "checking-nand" | "saving-idea"; bytes: number; total: number; }
+/** Options for NAND installation and verification workflows. */
 export interface NandInstallOptions {
   onProgress?: (progress: NandProgress) => void;
   signal?: AbortSignal; timeoutMs?: number; pollIntervalMs?: number; reconnect?: Reconnect;
@@ -46,6 +48,7 @@ export async function verifyStagedBundle(client: IrisClient, manifestPath: strin
 }
 
 /** NAND does not expose the live writer status or its generated operation ID via RPC. */
+/** NAND-staged `.irisfw` installation workflow with readback verification and post-reboot inventory checks. */
 export class NandInstallWorkflow {
   private operation = new Mutex();
   constructor(readonly client: IrisClient, readonly compatibility: Compatibility) {}

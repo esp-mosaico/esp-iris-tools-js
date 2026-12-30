@@ -4,8 +4,8 @@ export const zhCN = {
   app: {
     title: "ESP-Iris Tools · 浏览器设备工作台",
     brand: "ESP-Iris Tools",
-    subtitle: "WebUSB · ESP-Iris 0.2",
-    footer: "esp-iris-tools · WebUSB · ESP-Iris 0.2",
+    subtitle: "WebUSB · ESP-Iris 0.3",
+    footer: "esp-iris-tools · WebUSB · ESP-Iris 0.3",
   },
   common: {
     connect: "选择设备串口",
@@ -109,9 +109,9 @@ export const zhCN = {
   gate: {
     needConnectionTitle: "尚未连接设备",
     needConnectionBody:
-      "请通过 USB 连接运行 ESP-Iris 0.2 的设备。页面会自动识别控制端口与数据端口，无需按顺序连接。",
+      "请通过 USB 连接运行 ESP-Iris 0.3 的设备。页面会自动识别控制端口与数据端口，无需按顺序连接。",
     needConnectionUsbBody:
-      "请通过 WebUSB 连接运行 ESP-Iris 0.2 的设备。",
+      "请通过 WebUSB 连接运行 ESP-Iris 0.3 的设备。",
     needDataTitle: "需要连接数据端口",
     needDataBody: "此功能需要通过数据链路传输二进制数据。请选择同一设备的另一个串口继续。",
     needDataUnsupportedBody: "当前固件未提供数据端口，无法使用此功能。",
@@ -130,7 +130,7 @@ export const zhCN = {
     heroBadge: "免安装浏览器设备工作台",
     heroTitle: "在浏览器中连接 ESP-Iris 设备",
     heroLead:
-      "用 USB 连接运行 ESP-Iris 0.2 的设备，即可查看日志、浏览文件、安装固件和预览屏幕。不需要安装驱动、Python 或本地网关。",
+      "用 USB 连接运行 ESP-Iris 0.3 的设备，即可查看日志、浏览文件、安装固件和预览屏幕。不需要安装驱动、Python 或本地网关。",
     step1Title: "选择任意一个设备串口",
     step1Body:
       "用 USB 线连接设备，点击“选择设备串口”。页面会自动识别控制端口或数据端口，无需按顺序连接。",

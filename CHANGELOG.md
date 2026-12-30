@@ -1,36 +1,65 @@
-# 变更日志
+# Changelog
 
-## 未发布
+## Unreleased
 
-- SDK 和浏览器示例默认使用 WebUSB，保留 Web Serial。新增 USB 设备选择、Data 会话保活、重连、实时日志和原始回显测试。
+### Added
 
-- Mosaico 在线和 NAND 安装的最低 Recovery 版本检查对齐设备端数字版本规则；通用更新工作流支持自定义比较规则。
-- 新增 `ideaStatus()` 和 `openIdeaDownload()`，用于访问较新 Vibe Mode 的本地 IDEA 诊断和下载页面 RPC。
+- Default **WebUSB** transport (`WebUSBTransport`, `IRIS_USB_FILTER`, `browserUSB`) with vendor bulk session open/close, 2-second `PING` keepalive, live `LOG` channel streaming, and device-aware reconnect (`onDeviceSelection`).
+- On-demand binary mode switching for switchable CDC0 links (`CONSOLE_DATA_SWITCH`, `enterDataMode()`, `exitDataMode()`, `wireMode` / `wireModeChanged`).
+- `saveToIdeas()` in `MosaicoClient` with progress stages (`staging`, `saving-idea`, `checking-nand`) and optional NOR installation (`installNor`).
+- Signed IDEA release inspection and import (`inspectIdeaRelease()` with ECDSA P-384 + SHA-384 verification, `stageIdeaRelease()`, `importIdeaRelease()`) in `esp-iris-tools/mosaico`, plus ZIP/folder import support in `examples/browser`.
+- `ideaImportStatus()` (`0x1202/12`), WebUSB-compatible `ideaStatus()` routing, and `openIdeaDownload()` (`0x1202/10`) in `MosaicoClient`.
+- Synced ESP-Iris 0.3.0 protocol constants (`USB_PAIRING`, `CONSOLE_DATA_SWITCH`, `PAIRING_REQUEST`, `PAIRING_RESPONSE`), golden vectors, and specification hash.
+- Bilingual English/Chinese documentation (`README.md`, `README.zh-CN.md`, `examples/browser/README.md`, `examples/browser/README.zh-CN.md`) and public API JSDoc across all SDK entry points.
 
-## 0.1.1（2026-11-12）
+### Changed
 
-### 新增
+- Updated `IrisClient` default transport to WebUSB while retaining full Web Serial support.
+- Updated Mosaico online and NAND minimum Recovery version checks (`recoveryVersionSatisfies`) to match device-side numeric version comparison (`X.Y` / `X.Y.Z` ignoring suffixes), and allowed custom `recoveryVersionSatisfies` callbacks in `UpdateWorkflow`.
+- Added bounded backoff retries for transient `FileStatus.BUSY` responses on `FileService` pre-open, `volumes()`, `stat()`, and single-step mutation operations.
+- Updated `examples/browser` UI copy, Linux udev guidance, and device error hints (`0x10d`, `0x7a01`–`0x7a07`) for WebUSB, switchable CDC0, and signed IDEA releases.
 
-- `client.connect(port)` 默认通过 HELLO 自动识别 control / data 端口，保留显式指定角色的用法。
-- 新增 `device.supports(capability, route)`，用于查询在线链路声明的能力；`device.session("any")` 可获取任一可用会话。
-- 支持通过单独的 data 链路执行 `.irisfw` 安装，包括进入 Recovery、传输进度、重连及重启后的固件身份、健康状态和 inventory 验收，要求设备固件提供对应能力。
+### Fixed
 
-### 调整
+- Preserved `streamId` envelope validation on `FileService` open responses (`LIST_OPENED`, `READ_OPENED`, `WRITE_OPENED`).
+- Aborted hung WebUSB setup steps cleanly on timeout/cancel and prevented late transport settlements from leaking.
+- Allowed retrying failed directory reads in `examples/browser` and invalidated cached file state when switchable CDC0 exits data mode.
 
-- control / data 可以按任意顺序连接。状态、RPC、job、时钟、重启、crash、inventory 及 OTA / System Update 状态查询按在线链路和能力选择路径，优先使用 control。
-- 文本控制台仍需要 control；文件传输、OTA / System Update 写入及持续媒体仍需要 data。缺少所需链路或能力时抛出明确错误，不因请求失败自动切换链路重放。
-- 浏览器示例自动识别所选端口，根据实际连接和能力启用功能，并提示按需连接另一端口。
-- 本地开发的包入口直接指向原始 TypeScript。pnpm 打包发布时通过 `publishConfig` 将入口覆盖为 `dist`，并通过 `prepack` 自动构建。
-- 浏览器示例改用 `esp-iris-tools` 及其子路径导入，通过包自引用解析到本仓库源码。
+## 0.1.2
 
-### 修复
+### Added
 
-- 补齐 data 先连接时对后续 control 链路的设备身份、boot ID 和独立 session ID 校验。
-- 支持仅连接 data 时记忆端口并重连，无需先恢复 control。
-- NAND 安装改为观察发起操作的具体会话，正确处理部分链路断开和快速重启。
+- Redesigned `examples/browser` into a Preact + Tailwind CSS workbench with extensible `i18next` localization (`en`, `zh-CN`) and a pnpm workspace setup.
+- Added Mosaico Recovery compatibility alignment and IDEA status/control helpers (`ideaStatus()`, `openIdeaDownload()`).
 
-### 兼容性说明
+### Fixed
 
-- `device.connected` 现在表示至少一条链路在线。需要确认文本控制台可用时，请使用 `device.hasLink("control")`。
-- 只有 data 在线时调用文本控制台会抛出 `CONTROL_UNAVAILABLE`；缺少 data 的操作抛出 `DATA_UNAVAILABLE`；在线链路未提供所需能力时抛出 `NOT_SUPPORTED`。
-- 开发环境需要支持 TypeScript 源码的工具链；发布包继续提供 JavaScript 和类型声明。入口覆盖依赖 pnpm，打包发布请使用 pnpm。
+- Compared firmware versions in `UpdateWorkflow` using proper SemVer precedence (`versionAtLeast`) instead of lexicographical comparison.
+
+## 0.1.1 (2026-11-12)
+
+### Added
+
+- `client.connect(port)` now auto-detects `control` and `data` ports via frame-validated `HELLO`, while preserving explicit role selection.
+- Added `device.supports(capability, route)` to query advertised capabilities on online links, and `device.session("any")` to acquire any ready session.
+- Added full `.irisfw` installation over a standalone `data` link, including entering Recovery, transfer progress, reconnection, and post-reboot firmware identity, `HEALTHY`, and inventory acceptance (when advertised by firmware).
+
+### Changed
+
+- `control` and `data` ports can connect in any order. Status, RPC, jobs, clock sync, restart, crash, inventory, and OTA / System Update status queries select an online link supporting the capability, preferring `control`.
+- Text console commands still require `control`; file transfers, OTA / System Update writes, and continuous media still require `data`. Requests throw immediately when the required link or capability is unavailable and never replay across links.
+- The browser example auto-identifies selected ports, enables modules by advertised capabilities, and prompts for the peer port only when needed.
+- Local development entry points resolve directly to TypeScript sources; pnpm `publishConfig` overrides exports to `dist/` during `prepack` / publishing.
+- `examples/browser` now imports `esp-iris-tools` and its subpaths via workspace self-reference.
+
+### Fixed
+
+- Enforced device identity, boot ID, and distinct session ID validation when `data` connects before `control`.
+- Remembered and reconnected `data`-only ports without requiring `control` to reconnect first.
+- Scoped NAND installation observation to the initiating session to handle partial link drops and fast reboots properly.
+
+### Compatibility Notes
+
+- `device.connected` now means at least one link is online; use `device.hasLink("control")` to check text console availability.
+- Calling text console operations when only `data` is online throws `CONTROL_UNAVAILABLE`; missing `data` throws `DATA_UNAVAILABLE`; missing advertised capabilities throw `NOT_SUPPORTED`.
+- Local workspace development requires a TypeScript-capable toolchain; published packages ship compiled ESM JavaScript and `.d.ts` declarations (use `pnpm` to pack/publish so `publishConfig` is applied).

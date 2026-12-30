@@ -1,3 +1,4 @@
+/** Abstract bidirectional byte stream underlying `IrisSession`. */
 export interface ByteTransport {
   readonly label: string;
   read(): Promise<Uint8Array | null>;

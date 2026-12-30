@@ -14,6 +14,7 @@ const MAX_DISPLAY_BYTES = 32768;
 const MAX_LOCALE_ASSET_BYTES = 1048576;
 const SIGNATURE_DOMAIN_PREFIX = utf8.encode("mosaico-ideas/device-release/1\0");
 
+/** Detached ECDSA P-384 + SHA-384 signature metadata for a `mosaico-ideas/device-release/1` package. */
 export interface IdeaReleaseSignature {
   readonly schema: "mosaico-ideas/release-signature/1";
   readonly algorithm: "ecdsa-p384-sha384";
@@ -22,12 +23,14 @@ export interface IdeaReleaseSignature {
   readonly signature: string;
 }
 
+/** Verified bilingual presentation file entry inside an IDEA release package. */
 export interface IdeaReleaseFile {
   readonly path: string;
   readonly size: number;
   readonly sha256: string;
 }
 
+/** Frozen, inspected `mosaico-ideas/device-release/1` package prepared for `MosaicoClient.importIdeaRelease()`. */
 export interface IdeaReleasePackage {
   readonly code: string;
   readonly applicationId: string;
@@ -48,12 +51,14 @@ export interface IdeaReleasePackage {
   readonly totalBytes: number;
 }
 
+/** Raw files passed to `inspectIdeaRelease()`. */
 export interface InspectIdeaReleaseInput {
   manifest: Uint8Array;
   signature: Uint8Array;
   files: ReadonlyMap<string, Uint8Array> | Readonly<Record<string, Uint8Array>>;
 }
 
+/** Options for `inspectIdeaRelease()`, including trusted P-384 public keys keyed by `key_id`. */
 export interface InspectIdeaReleaseOptions {
   trustedPublicKeys?: ReadonlyMap<string, CryptoKey | string> | Readonly<Record<string, CryptoKey | string>>;
 }
@@ -159,6 +164,7 @@ async function importPublicKey(key: CryptoKey | string): Promise<CryptoKey> {
   return crypto.subtle.importKey("spki", der.buffer, { name: "ECDSA", namedCurve: "P-384" }, false, ["verify"]);
 }
 
+/** Validates a `mosaico-ideas/device-release/1` package, its bilingual assets, and optional ECDSA P-384 signature. */
 export async function inspectIdeaRelease(
   input: InspectIdeaReleaseInput,
   options: InspectIdeaReleaseOptions = {},

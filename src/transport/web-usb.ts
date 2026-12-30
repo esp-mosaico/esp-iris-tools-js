@@ -2,12 +2,15 @@ import { abortable, delay, withSignal } from "../async";
 import { check, IrisError, throwIfAborted } from "../errors";
 import type { ByteTransport, USBConnectionEventLike, USBControlTransferParameters, USBDeviceLike, USBProvider } from "./types";
 
+/** Default WebUSB filter matching ESP-Iris vendor bulk interfaces (`303a:4002`, class `ff/00/00`). */
 export const IRIS_USB_FILTER = { vendorId: 0x303a, productId: 0x4002, classCode: 0xff, subclassCode: 0, protocolCode: 0 };
+/** Returns `navigator.usb` or throws `IrisError("UNSUPPORTED")` outside secure/supported browsers. */
 export function browserUSB(): USBProvider {
   const usb = typeof navigator === "undefined" ? undefined : (navigator as { usb?: USBProvider }).usb;
   if (!usb) throw new IrisError("UNSUPPORTED", "WebUSB requires a supported browser and secure context");
   return usb;
 }
+/** Options for opening an ESP-Iris vendor bulk `WebUSBTransport`. */
 export interface USBOpenOptions {
   /** Disable only for a raw vendor bulk endpoint, e.g. the firmware echo test. */
   sessionControls?: boolean;
@@ -33,6 +36,7 @@ function findInterface(device: USBDeviceLike) {
   throw new IrisError("UNSUPPORTED", "No ESP-Iris vendor bulk interface found");
 }
 
+/** `ByteTransport` backed by a WebUSB vendor bulk interface and Iris USB session controls. */
 export class WebUSBTransport implements ByteTransport {
   readonly label: string;
   private readonly stopped = new AbortController();
@@ -84,6 +88,7 @@ export class WebUSBTransport implements ByteTransport {
     }, () => {});
     return withSignal(operation, signal);
   }
+  /** Claims the vendor bulk interface, performs USB session open/status polling, and returns a transport. */
   static async open(device: USBDeviceLike, options: USBOpenOptions = {}): Promise<WebUSBTransport> {
     if (device.opened) throw new IrisError("BUSY", "USB device is already open");
     throwIfAborted(options.signal);
@@ -148,6 +153,7 @@ export class WebUSBTransport implements ByteTransport {
       clearTimeout(timer);
     }
   }
+  /** Reads the next bulk IN packet, or `null` once closed/disconnected. */
   async read(): Promise<Uint8Array | null> {
     if (this.stopped.signal.aborted) return null;
     try {
@@ -159,11 +165,13 @@ export class WebUSBTransport implements ByteTransport {
       throw new IrisError("DISCONNECTED", "USB bulk read failed", { cause });
     }
   }
+  /** Writes a byte buffer over the bulk OUT endpoint. */
   async write(bytes: Uint8Array): Promise<void> {
     throwIfAborted(this.stopped.signal);
     const result = await withSignal(this.device.transferOut(this.endpoint.output.endpointNumber, bytes.slice()), this.stopped.signal);
     check(result.status === "ok" && result.bytesWritten === bytes.length, "Incomplete USB bulk write");
   }
+  /** Releases the USB session, interface, and device handle. */
   close(): Promise<void> {
     if (this.closing) return this.closing;
     this.options.usb?.removeEventListener?.("disconnect", this.onDisconnect);

@@ -4,8 +4,10 @@ import { Capability, Channel, CrashType as C, TlvTag as T } from "../protocol/co
 import { decodeTlv, tlvNumber, tlvText } from "../protocol/tlv";
 import type { IrisSession, RequestOptions } from "../session/session";
 import type { SessionProvider } from "./control";
+/** Crash metadata and chunked core dump reader service. */
 export class CrashService {
   constructor(private readonly getSession: SessionProvider) {}
+  /** Queries whether a valid core dump is stored on the device along with its panic reason. */
   async metadata(options: RequestOptions = {}) {
     return this.sessionMetadata(this.getSession("any", Capability.CRASH), options);
   }
@@ -15,6 +17,7 @@ export class CrashService {
     return { fields, present: !!tlvNumber(fields, T.CORE_DUMP_PRESENT, 1), valid: !!tlvNumber(fields, T.CORE_DUMP_VALID, 1),
       size: tlvNumber(fields, T.CORE_DUMP_SIZE, 4), chunkMax: tlvNumber(fields, T.CORE_DUMP_CHUNK_MAX, 4, 1024), panicReason: tlvText(fields, T.PANIC_REASON) };
   }
+  /** Streams the stored core dump binary in validated chunks. */
   async *read(options: RequestOptions = {}): AsyncGenerator<Uint8Array> {
     const s = this.getSession("any", Capability.CRASH), release = s.holdWireMode();
     try {

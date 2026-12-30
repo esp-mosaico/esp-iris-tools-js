@@ -6,10 +6,12 @@ import { TlvTag } from "../protocol/constants";
 import { tlvNumber } from "../protocol/tlv";
 import type { DeviceInfo } from "../session/info";
 
+/** Expected hardware/product identity fields verified before and after updates. */
 export interface Compatibility {
   productContract?: string; boardId?: string; layoutId?: string;
   recoveryAbi?: number; chipTarget?: string;
 }
+/** Custom reconnection hook used by update workflows across device reboots. */
 export type Reconnect = (options: {
   previousBootId: bigint; data: boolean; timeoutMs: number; signal?: AbortSignal;
 }) => Promise<IrisDevice>;
