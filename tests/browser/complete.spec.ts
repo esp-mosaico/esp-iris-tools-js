@@ -6,6 +6,7 @@ const mediaModule = "/@fs" + fileURLToPath(new URL("../../src/media/index.ts", i
 async function skipSplash(page: Page) {
   await page.locator("#splash-skip").click();
   await expect(page.locator("#splash-screen")).toBeHidden();
+  await page.locator("#transport-mode").selectOption("webserial");
 }
 for (const dataOnly of [false, true]) for (const cancel of [false, true]) test(`${dataOnly ? "data-only" : "dual-link"} installation can ${cancel ? "cancel" : "complete"} port reauthorization while its operation is running`, async ({ page }) => {
   await page.goto("/?lang=zh-CN");

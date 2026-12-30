@@ -1,4 +1,4 @@
-import { abortable, Emitter, Mutex } from "../async";
+import { abortable, Emitter, Mutex, withSignal } from "../async";
 import { check, DeviceError, IrisError, OutcomeUnknownError, ProtocolError, throwIfAborted } from "../errors";
 import { equal, Reader, utf8, Writer } from "../protocol/bytes";
 import { Capability, Channel, ControlType as C, EventType, TlvTag, MAX_PAYLOAD } from "../protocol/constants";
@@ -7,15 +7,18 @@ import { ConsoleDecoder, encodeRecord } from "../protocol/console";
 import { advances, encodeFrame, FrameDecoder, type Frame } from "../protocol/frame";
 import type { ByteTransport } from "../transport/types";
 import { parseHello, type DeviceInfo, type LinkRole } from "./info";
+export type WireMode = "console" | "entering-data" | "binary" | "exiting-data";
 export interface RequestOptions { timeoutMs?: number; signal?: AbortSignal; streamId?: number; readOnly?: boolean; }
 export interface SessionOptions {
   role: LinkRole | "auto"; ownerId: Uint8Array; timeoutMs?: number;
+  keepaliveMs?: number;
   expectedDeviceId?: string; expectedBootId?: bigint; forbiddenSessionId?: number;
   validateHello?: (info: DeviceInfo) => void;
 }
 interface Pending { resolve(frame: Frame): void; reject(error: unknown): void; channel: number; type: number; }
 export interface SessionEvents {
   state: "negotiating" | "ready" | "closed";
+  wireModeChanged: WireMode;
   raw: { bytes: Uint8Array; offset: bigint; receivedAt: number };
   console: Uint8Array;
   frame: Frame;
@@ -26,6 +29,11 @@ export class IrisSession extends Emitter<SessionEvents> {
   info?: DeviceInfo;
   healthyBootId?: bigint;
   state: "negotiating" | "ready" | "closed" = "negotiating";
+  private mode: WireMode;
+  private switching?: Promise<void>;
+  private switchAckAt = 0;
+  private activeRequests = new Set<Promise<Frame>>();
+  private holds = 0;
   private readonly owner: Uint8Array;
   private decoder: ConsoleDecoder | FrameDecoder;
   private detectedRole?: LinkRole;
@@ -38,6 +46,8 @@ export class IrisSession extends Emitter<SessionEvents> {
   private requestId = 0; private started = false; private rawOffset = 0n;
   private reopenId?: number; private reopenRequested = false;
   private probe?: ReturnType<typeof setInterval>;
+  private keepalive?: ReturnType<typeof setInterval>;
+  private pingPending = false;
   private closing?: Promise<void>; private readerTask?: Promise<void>;
   private readyResolve!: (info: DeviceInfo) => void; private readyReject!: (error: unknown) => void;
   private readyPromise: Promise<DeviceInfo>;
@@ -47,7 +57,9 @@ export class IrisSession extends Emitter<SessionEvents> {
     super(); check(options.ownerId.length === 16 && options.ownerId.some(Boolean), "Invalid owner token");
     check(options.role === "control" || options.role === "data" || options.role === "auto", "Invalid link role");
     check(options.timeoutMs === undefined || Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 && options.timeoutMs <= 0x7fffffff, "Invalid handshake timeout");
+    check(options.keepaliveMs === undefined || Number.isFinite(options.keepaliveMs) && options.keepaliveMs > 0 && options.keepaliveMs <= 0x7fffffff, "Invalid keepalive interval");
     this.owner = options.ownerId.slice();
+    this.mode = options.role === "data" ? "binary" : "console";
     this.decoder = options.role === "control" ? new ConsoleDecoder() : new FrameDecoder();
     if (options.role === "auto") this.detection = { console: new ConsoleDecoder(), binary: new FrameDecoder(), chunks: [], bytes: 0 };
     this.readyPromise = new Promise((resolve, reject) => { this.readyResolve = resolve; this.readyReject = reject; });
@@ -56,6 +68,17 @@ export class IrisSession extends Emitter<SessionEvents> {
   get role(): LinkRole {
     const role = this.options.role === "auto" ? this.detectedRole : this.options.role;
     check(role !== undefined, "Link role has not been identified"); return role;
+  }
+  get wireMode(): WireMode { return this.mode; }
+  private setWireMode(mode: WireMode): void {
+    if (this.mode === mode) return;
+    this.mode = mode; this.emit("wireModeChanged", mode);
+  }
+  /** Reserve the encoding across a complete operation, including yielded chunks. */
+  holdWireMode(): () => void {
+    this.holds++;
+    let released = false;
+    return () => { if (!released) { released = true; this.holds--; } };
   }
   get ownerId(): Uint8Array { return this.owner.slice(); }
   /** Bounded replay protects initial BOOT/HEALTHY events while the client attaches the session. */
@@ -84,7 +107,7 @@ export class IrisSession extends Emitter<SessionEvents> {
   private async readLoop(): Promise<void> {
     try {
       while (this.state !== "closed") {
-        const bytes = await this.transport.read(); if (bytes === null) throw new IrisError("DISCONNECTED", "Serial endpoint disconnected");
+        const bytes = await this.transport.read(); if (bytes === null) throw new IrisError("DISCONNECTED", "Transport disconnected");
         if (this.detection) {
           const detection = this.detection;
           detection.chunks.push(bytes.slice()); detection.bytes += bytes.length;
@@ -99,6 +122,7 @@ export class IrisSession extends Emitter<SessionEvents> {
           this.detectedRole = candidate.role; this.detection = undefined;
           clearTimeout(this.probeStart);
           this.decoder = candidate.role === "control" ? new ConsoleDecoder() : new FrameDecoder();
+          this.setWireMode(candidate.role === "control" ? "console" : "binary");
           if (candidate.role === "data") {
             if (this.probe) clearInterval(this.probe);
             // A late data HELLO may arrive after the console probe. Terminate
@@ -113,11 +137,21 @@ export class IrisSession extends Emitter<SessionEvents> {
     } catch (error) { await this.close(error); }
   }
   private async consume(bytes: Uint8Array): Promise<void> {
-    if (this.role === "control") {
-      this.emit("raw", { bytes: bytes.slice(), offset: this.rawOffset, receivedAt: Date.now() }); this.rawOffset += BigInt(bytes.length);
-    }
-    for (const item of this.decoder.feed(bytes)) {
-      if (item instanceof Uint8Array) this.emit("console", item); else await this.handle(item);
+    // A single read may contain the old-encoding ACK followed by new-encoding
+    // bytes. Stop at each delimiter while switching so handle() can replace the decoder.
+    let offset = 0;
+    while (offset < bytes.length) {
+      const console = this.decoder instanceof ConsoleDecoder;
+      const boundary = this.switching ? bytes.indexOf(console ? 10 : 0, offset) : -1;
+      const end = boundary < 0 ? bytes.length : boundary + 1;
+      const chunk = bytes.subarray(offset, end); offset = end;
+      if (console) {
+        this.emit("raw", { bytes: chunk.slice(), offset: this.rawOffset, receivedAt: Date.now() });
+        this.rawOffset += BigInt(chunk.length);
+      }
+      for (const item of this.decoder.feed(chunk)) {
+        if (item instanceof Uint8Array) this.emit("console", item); else await this.handle(item);
+      }
     }
   }
   private async handle(frame: Frame): Promise<void> {
@@ -152,6 +186,8 @@ export class IrisSession extends Emitter<SessionEvents> {
         if (this.probe) clearInterval(this.probe);
         this.state = "ready";
         if (this.role === "data") { this.logCredit = 256 * 1024; await this.credit(Channel.LOG, this.logCredit); }
+        if (this.state !== "ready") return;
+        this.startKeepalive();
         this.readyResolve(this.info); this.emit("ready", this.info); this.emit("state", "ready");
       }
       return;
@@ -164,13 +200,21 @@ export class IrisSession extends Emitter<SessionEvents> {
         check(r.u16() === 0 && channel === pending.channel && type === pending.type, "Mismatched device error"); r.end();
         pending.reject(new DeviceError(code));
       } else {
-        check(frame.channel === pending.channel, "Response channel mismatch"); pending.resolve(frame);
+        check(frame.channel === pending.channel, "Response channel mismatch");
+        if (pending.channel === Channel.CONTROL && (pending.type === C.SWITCH_DATA || pending.type === C.SWITCH_CONSOLE)) {
+          const entering = pending.type === C.SWITCH_DATA;
+          check(frame.type === (entering ? C.SWITCH_DATA_ACK : C.SWITCH_CONSOLE_ACK) &&
+            frame.payload.length === 0 && frame.streamId === 0 && !(frame.flags & 2), "Invalid wire mode acknowledgement");
+          this.decoder = entering ? new FrameDecoder() : new ConsoleDecoder();
+          this.switchAckAt = performance.now();
+        }
+        pending.resolve(frame);
       }
       return;
     }
-    if (frame.channel === Channel.LOG && this.role === "data") {
+    if (frame.channel === Channel.LOG && this.decoder instanceof FrameDecoder) {
       this.logCredit = Math.max(0, this.logCredit - frame.payload.length);
-      if (this.logCredit < 128 * 1024) { this.logCredit += 256 * 1024; await this.credit(Channel.LOG, 256 * 1024); }
+      if (!this.switching && this.logCredit < 128 * 1024) { this.logCredit += 256 * 1024; await this.sendCredit(Channel.LOG, 256 * 1024); }
     }
     if (frame.channel === Channel.EVENT && frame.type === EventType.HEALTHY) {
       const boot = tlvBigInt(decodeTlv(frame.payload), TlvTag.BOOT_ID, this.info.bootId);
@@ -193,12 +237,19 @@ export class IrisSession extends Emitter<SessionEvents> {
       check(payload.length <= (this.info?.maxPayload ?? MAX_PAYLOAD), "Payload exceeds negotiated maximum");
       const sequence = this.sequence[channel] = ((this.sequence[channel] ?? 0) + 1) >>> 0;
       const frame = { channel, type, payload, requestId, streamId, flags, sequence, sessionId: this.info?.sessionId ?? 0 };
-      const wire = this.role === "control" ? encodeRecord(frame) : encodeFrame(frame);
+      const wire = this.decoder instanceof ConsoleDecoder ? encodeRecord(frame) : encodeFrame(frame);
       try { await abortable(this.transport.write(wire), 5000, signal); }
       catch (cause) { void this.close(cause); throw new OutcomeUnknownError("Write interrupted; outcome is unknown", cause); }
     });
   }
   async request(channel: number, type: number, payload: Uint8Array = new Uint8Array(), options: RequestOptions = {}): Promise<Frame> {
+    check(channel !== Channel.CONTROL || ![C.SWITCH_DATA, C.SWITCH_CONSOLE].includes(type as 27 | 29), "Use the wire mode API to switch encoding");
+    while (this.switching) await withSignal(this.switching, options.signal);
+    const task = this.requestInternal(channel, type, payload, options);
+    this.activeRequests.add(task);
+    try { return await task; } finally { this.activeRequests.delete(task); }
+  }
+  private async requestInternal(channel: number, type: number, payload: Uint8Array, options: RequestOptions): Promise<Frame> {
     check(options.timeoutMs === undefined || Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 && options.timeoutMs <= 0x7fffffff, "Invalid request timeout");
     const run = async () => {
       throwIfAborted(options.signal);
@@ -222,11 +273,83 @@ export class IrisSession extends Emitter<SessionEvents> {
     const probe = channel === Channel.CONTROL && (type === C.STATUS_REQUEST || type === C.PING || type === C.TIME_SYNC_REQUEST);
     return probe ? run() : this.mutation.run(run, options.signal);
   }
+  private startKeepalive(): void {
+    clearInterval(this.keepalive);
+    const interval = this.mode === "binary" && this.role === "control" ? 2000 : this.options.keepaliveMs;
+    if (interval === undefined) return;
+    this.keepalive = setInterval(() => {
+      if (this.pingPending || this.switching || this.state !== "ready") return;
+      this.pingPending = true;
+      void this.request(Channel.CONTROL, C.PING, new Uint8Array(), { readOnly: true, timeoutMs: 5000 })
+        .then(frame => check(frame.type === C.PONG && frame.payload.length === 0, "Invalid keepalive pong"))
+        .catch(error => this.close(error)).finally(() => { this.pingPending = false; });
+    }, interval);
+  }
+  enterDataMode(options: RequestOptions = {}): Promise<void> { return this.switchMode(true, options); }
+  exitDataMode(options: RequestOptions = {}): Promise<void> { return this.switchMode(false, options); }
+  private async switchMode(enter: boolean, options: RequestOptions): Promise<void> {
+    throwIfAborted(options.signal);
+    if (this.state !== "ready") throw new IrisError("NOT_READY", "Session is not ready");
+    if (this.role !== "control" || !(this.info!.capabilities & Capability.CONSOLE_DATA_SWITCH))
+      throw new IrisError("NOT_SUPPORTED", "Console data switching unavailable");
+    if (!enter && this.holds) throw new IrisError("BUSY", "Data operation is active");
+    check(options.timeoutMs === undefined || Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 && options.timeoutMs <= 0x7fffffff, "Invalid switch timeout");
+    const target = enter ? "binary" : "console";
+    if (this.switching) {
+      await withSignal(this.switching, options.signal);
+      return this.switchMode(enter, options);
+    }
+    if (this.mode === target) return;
+    const previous = this.mode;
+    let confirmedMode = previous;
+    const transition = Promise.resolve().then(async () => {
+      // Requests accepted before the transition finish in the old encoding.
+      await withSignal(Promise.allSettled([...this.activeRequests]), options.signal);
+      throwIfAborted(options.signal);
+      let acknowledged = false;
+      try {
+        const deadline = Math.min(options.timeoutMs ?? 3000, 3000);
+        await abortable(this.requestInternal(Channel.CONTROL, enter ? C.SWITCH_DATA : C.SWITCH_CONSOLE,
+          new Uint8Array(), { signal: options.signal, timeoutMs: deadline }), deadline, options.signal);
+        acknowledged = true;
+        const confirmationMs = Math.min(deadline, 3000 - (performance.now() - this.switchAckAt));
+        if (confirmationMs <= 0) throw new IrisError("TIMEOUT", "Wire mode confirmation deadline elapsed");
+        const pong = await abortable(this.requestInternal(Channel.CONTROL, C.PING, new Uint8Array(),
+          { signal: options.signal, timeoutMs: confirmationMs, readOnly: true }), confirmationMs, options.signal);
+        check(pong.type === C.PONG && pong.payload.length === 0 && pong.streamId === 0 && !(pong.flags & 2), "Invalid wire mode confirmation");
+        if (enter) {
+          this.logCredit = 256 * 1024;
+          await this.sendCredit(Channel.LOG, this.logCredit);
+        } else this.logCredit = 0;
+        if (this.state !== "ready") throw new IrisError("DISCONNECTED", "Session closed during wire mode confirmation");
+        confirmedMode = target;
+      } catch (error) {
+        // A refusal leaves the old decoder valid. A missing/malformed ACK or
+        // PONG leaves the device's encoding uncertain, so close rather than guess.
+        if (acknowledged || !(error instanceof DeviceError)) await this.close(error);
+        throw error;
+      }
+    }).finally(() => {
+      this.switching = undefined;
+      if (this.state === "ready") {
+        this.setWireMode(confirmedMode);
+        this.startKeepalive();
+      }
+    });
+    this.switching = transition;
+    this.setWireMode(enter ? "entering-data" : "exiting-data");
+    await transition;
+  }
+  private sendCredit(channel: number, bytes: number, streamId = 0): Promise<void> {
+    return this.send(Channel.CONTROL, C.CREDIT, new Writer().u8(channel).bytes(new Uint8Array(3)).u32(bytes).finish(), 0, streamId);
+  }
   async credit(channel: number, bytes: number, streamId = 0): Promise<void> {
-    await this.send(Channel.CONTROL, C.CREDIT, new Writer().u8(channel).bytes(new Uint8Array(3)).u32(bytes).finish(), 0, streamId);
+    while (this.switching) await this.switching;
+    await this.sendCredit(channel, bytes, streamId);
   }
   async consoleWrite(line: string, signal?: AbortSignal): Promise<void> {
     check(this.role === "control" && this.state === "ready", "Console unavailable");
+    if (this.switching || this.mode !== "console") throw new IrisError("BUSY", "Console unavailable during data mode");
     check(line.trim().length > 0 && !/[\x00-\x1f\x7f]/.test(line), "Console input must be one printable line");
     check(!/^\s*["']?iris["']?\s+["']?(?:hello(?:["']?\s|["']?$)|@)/.test(line), "Protocol records are managed by the session");
     const bytes = utf8.encode(line + "\n"); check(bytes.length <= 256, "Console input too long");
@@ -234,7 +357,7 @@ export class IrisSession extends Emitter<SessionEvents> {
   }
   close(reason: unknown = new IrisError("DISCONNECTED", "Session closed")): Promise<void> {
     if (this.closing) return this.closing;
-    this.state = "closed"; if (this.probe) clearInterval(this.probe); clearTimeout(this.probeStart); this.detection = undefined;
+    this.state = "closed"; clearInterval(this.keepalive); if (this.probe) clearInterval(this.probe); clearTimeout(this.probeStart); this.detection = undefined;
     this.readyReject(reason); for (const p of this.pending.values()) p.reject(reason); this.pending.clear();
     if (this.decoder instanceof ConsoleDecoder) { const tail = this.decoder.finish(); if (tail.length) this.emit("console", tail); }
     this.closing = this.transport.close().catch(() => {});

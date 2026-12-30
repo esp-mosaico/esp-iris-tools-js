@@ -1,12 +1,12 @@
 # esp-iris-tools
 
-浏览器端 ESP-Iris 0.2 SDK。通过 Web Serial 直接连接设备，提供控制台、RPC、文件、OTA、System Update、媒体与诊断能力；Mosaico/Vibe Mode 功能通过独立入口提供。运行时不需要 Node.js 或 Python Gateway。
+浏览器端 ESP-Iris 0.2 SDK。默认通过 WebUSB 直接连接 ESP-Iris 数据链路，提供 RPC、文件、OTA、System Update、媒体与诊断能力；也支持 Web Serial 控制台和原有双 CDC 链路。Mosaico/Vibe Mode 功能通过独立入口提供。运行时不需要 Node.js 或 Python Gateway。
 
 ## 安装与环境
 
-面向支持 Web Serial 的桌面浏览器，使用 HTTPS 或 localhost。部署时检测 `navigator.serial`，不要仅根据浏览器名称判断支持情况。首次选择每个串口需要用户操作和授权，已授权串口可通过 `getPorts()` 访问。嵌入 iframe 时还需由宿主允许 `serial` Permissions Policy。
+面向支持 WebUSB 的桌面浏览器，使用 HTTPS 或 localhost。部署时检测 `navigator.usb`，首次选择设备需要用户操作和授权，已授权的设备可通过 `getDevices()` 访问。嵌入 iframe 时还需由宿主允许 `usb` Permissions Policy。使用 Web Serial 时应检测 `navigator.serial`，并允许 `serial` Permissions Policy。
 
-当前实现使用 **wire version 2**，不支持 Iris 0.1。双 CDC 固件中，控制端口传输文本封装的 Iris 请求及普通日志，数据端口传输二进制帧。USB Serial/JTAG、UART 仅提供控制能力，需要按板级复位电路选择串口信号配置。浏览器与 Python Gateway、串口监视器应轮流占用端口。
+当前实现使用 **wire version 2**。WebUSB 固件通过 vendor bulk 接口传输二进制 Iris 帧，SDK 在打开时完成接口选择、OPEN/STATUS 会话管控和 Iris HELLO/owner 握手，连接期间每 2 秒发送 PING，关闭时释放会话和 USB 设备。双 CDC 固件中，控制端口传输文本封装的 Iris 请求及普通日志，数据端口传输二进制帧。USB Serial/JTAG、UART 仅提供控制能力，需要按板级复位电路选择串口信号配置。浏览器与 Python Gateway、串口监视器应轮流占用端口。
 
 ## 连接与基础操作
 
@@ -15,39 +15,48 @@ import { IrisClient } from "esp-iris-tools";
 
 const client = new IrisClient();
 const device = client.device;
-const logDecoder = new TextDecoder();
-
-device.on("console", bytes => {
-  console.log(logDecoder.decode(bytes, { stream: true }));
-});
 device.on("connection", event => console.log(event));
 
-// 可先选择任意一个端口，再按需连接同一设备的另一个端口。
-// requestPort() 应直接在用户点击回调中调用。
+// requestDevice() 应直接在用户点击回调中调用。
 connectButton.onclick = async () => {
-  const port = await client.requestPort();
-  await client.connect(port); // 默认自动识别 control/data
+  const usbDevice = await client.requestDevice();
+  await client.connectUSB(usbDevice);
   console.log(await device.control.status());
 };
 
-anotherPortButton.onclick = async () => {
-  const port = await client.requestPort();
-  await client.connect(port);
-};
-
-const response = await device.control.rpc(0x1234, 1, new Uint8Array([1, 2]));
-if (device.hasLink("control")) await device.control.consoleWrite("iris status");
-await client.close();
+disconnectButton.onclick = () => client.close();
 ```
 
-`requestPort()` 默认过滤 VID/PID `303a:4002`，可传入其他过滤器。UART/JTAG 可以配置：
+`new IrisClient()` 默认使用 WebUSB。`requestDevice()` 默认过滤 VID/PID `303a:4002` 及 vendor class/subclass/protocol `ff/00/00`，可传入其他过滤器。`connectUSB(device, signal?)` 连接已授权设备，只建立 data 链路。`usb` 选项可注入符合 `USBProvider` 结构的实现。
+
+### Linux USB 权限
+
+USB 设备节点需要读写权限。串口用户组只负责 tty 设备。临时测试可通过 `lsusb -d 303a:4002` 找到总线号和设备号，然后运行 `sudo setfacl -m "u:$USER:rw" /dev/bus/usb/BBB/DDD`，将 BBB 和 DDD 替换成实际数字。此授权在重启重新枚举时失效。
+
+要验证 OTA 自动重连，可以将以下规则写入 `/run/udev/rules.d/70-iris-webusb.rules`，执行 `sudo udevadm control --reload-rules` 后重新插拔。此规则适用于本地桌面登录，系统重启后自动移除。共享主机上建议再通过设备序列号限制范围。
+
+```udev
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="303a", ATTR{idProduct}=="4002", TAG+="uaccess"
+```
+
+### Web Serial
+
+显式选用 Web Serial 的应用仍可使用 `requestPort()`、`getPorts()`、`connect(port)` 和 `onPortSelection`。双 CDC 固件连接控制口后，支持 `CONSOLE_DATA_SWITCH` 的设备可自动进入二进制模式以服务数据请求；独立数据口会优先承接数据请求。应用也可通过 `device.enterDataMode()` 和 `device.exitDataMode()` 手动切换，并观察 `device.wireMode` / `wireModeChanged`。控制台输入在二进制模式期间不可用。旧固件的双 CDC 数据口或 UART/JTAG 控制口也可通过这些 API 连接。WebUSB 连接失败时需要用户明确选择 Web Serial 模式。
 
 ```ts
 const client = new IrisClient({
+  transport: "webserial",
   serialOptions: { baudRate: 115200, signals: "preserve" },
 });
-const port = await client.requestPort([]);
+const logDecoder = new TextDecoder();
+client.device.on("console", bytes => console.log(logDecoder.decode(bytes, { stream: true })));
+connectButton.onclick = async () => {
+  const port = await client.requestPort();
+  await client.connect(port); // 默认自动识别 control/data
+};
 ```
+
+`requestPort()` 默认过滤 VID/PID `303a:4002`，使用 `requestPort([])` 可显示其他串口。UART/JTAG 可按板级复位电路配置 `signals: "preserve"`。
 
 默认 `signals: "cdc"` 设置 DTR=true、RTS=false，不执行下载复位序列。不同系统和板级电路的打开行为仍需真机验证。
 
@@ -95,7 +104,7 @@ await device.files.delete("nand", "renamed.bin");
 
 路径为卷内规范相对路径。`nand` 卷由 Vibe Mode 注册，通用 SDK 不包含 NAND 驱动。此 API 访问文件系统，不支持 NAND 物理页、OOB 或坏块表操作。
 
-上传接受 `Blob`、`File`、`Uint8Array`，或提供准确 `totalSize: bigint` 的 `AsyncIterable<Uint8Array>`。写入使用 SHA-256 提交，可通过 `ifMatch: bigint` 携带 etag。丢失写入回执时，仅在同一 Session 的 WRITE_STATUS 确认偏移后继续；不会把旧文件句柄迁移到重连后的 Session。
+上传接受 `Blob`、`File`、`Uint8Array`，或提供准确 `totalSize: bigint` 的 `AsyncIterable<Uint8Array>`。写入使用 SHA-256 提交，可通过 `ifMatch: bigint` 携带 etag。丢失写入回执时，仅在同一 Session 的 WRITE_STATUS 确认偏移后继续；不会把旧文件句柄迁移到重连后的 Session。`volumes()`、`stat()`、打开流及单步目录/文件变更遇到 `FileStatus.BUSY` 时会在请求超时与取消信号范围内进行有界退避重试（不会盲目重发 `WRITE` 或 `COMMIT`）。
 
 ## `.irisfw` 与安装
 
@@ -126,9 +135,9 @@ console.log(result.verified); // 只有完成新 boot、HEALTHY、固件身份�
 
 `device.systemUpdate.transfer(bundle)` 是较低层的传输 API，要求已连接 Recovery 数据链路。其 `completion` 为 `commit-response`、`device-status` 或 `unknown`，**都不等于重启后验收通过**。完整安装使用 `UpdateWorkflow`。
 
-默认重连先尝试此前明确选择的串口对象。构造 `IrisClient` 时可提供 `onPortSelection(request)`：旧端口持续不可用时，SDK 调用它，应用显示按钮，在用户点击时调用 `requestPort()`，并返回选中的 `SerialPort`。`request` 包含角色、原设备 ID、上次 boot、错误原因和取消信号。该交互独立于正在运行的安装任务，示例页面已实现。
+默认 WebUSB 重连通过 `getDevices()` 检索此前明确选择的 USB 设备及具有相同 VID/PID/USB 序列号的重新枚举设备。新链路在 owner 绑定前校验 Iris HELLO 的设备 ID；指定 `previousBootId` 时还要求新 boot ID。若旧设备暂时不可用，可配置 `onDeviceSelection(request)`。应用显示按钮，在用户点击时调用 `requestDevice()`，并返回选中的 `USBDevice`。`request` 包含 data 角色、原设备 ID、上次 boot、错误原因和取消信号。
 
-`client.reconnect()` 支持 `onPortSelection` 覆盖、`selectionDelayMs` 和整体 `timeoutMs`。默认恢复任一链路，只选择过 data 时会直接恢复 data；`data: true` 要求 data 在线，不要求先恢复 control。取消、关闭 client 或超时会取消等待；迟到的选择结果不会被打开。新端口仍必须通过设备身份、链路角色和 boot 校验，选错设备不会获得 owner 绑定。`getPorts()` 不会被用于盲扫或猜测设备。
+Web Serial 重连仍先尝试此前明确选择的串口对象，可通过 `onPortSelection(request)` 请求重新授权。在 `client.reconnect()` 中可以覆盖对应的选择回调，并设置 `selectionDelayMs` 和整体 `timeoutMs`。WebUSB 始终恢复 data 链路，包括 `data: false` 的重启验收；Web Serial 默认恢复任一链路，只选择过 data 时会直接恢复 data，`data: true` 要求 data 在线。取消、关闭 client 或超时会取消等待，迟到的选择结果不会被打开。重连使用当前连接的传输方式。
 
 应用仍可为工作流传入完整的 `reconnect` 回调，以接入自己的连接管理。OTA/系统更新的 `healthTimeoutMs` 统一覆盖重连、HEALTHY 等待及验收查询，不会在每一步重新计时。已发送的更新不会自动重放。
 
@@ -164,9 +173,15 @@ await mosaico.installFromNandAndVerify(manifestPath, unsignedBundle);
 const accepted = await mosaico.installFromNand(manifestPath);
 ```
 
-默认检查 `esp-mosaico/v2`、`esp-mosaico`、`esp32s31`、Recovery ABI 2 及已知 layout ID；可在构造时传入明确的其他兼容性契约。产品 RPC 包括进入 Recovery、运行已安装应用（`runApplication()`）、从 NAND manifest 启动安装。
+默认检查 `esp-mosaico/v2`、`esp-mosaico`、`esp32s31`、Recovery ABI 2 及已知 layout ID；可在构造时传入明确的其他兼容性契约。产品 RPC 包括进入 Recovery、运行已安装应用（`runApplication()`）、从 NAND manifest 启动安装。其中 `runApplication()` 与 `openIdeaDownload()` 在 Vibe Mode v0.6.0 下需要本地控制会话（Web Serial CDC0 / UART / JTAG），在仅连接 WebUSB 数据链路时会返回 `ESP_ERR_NOT_ALLOWED (0x10d)`。
 
-`ideaStatus()` 和 `openIdeaDownload()` 使用较新 Vibe Mode 的本地 IDEA RPC，旧固件可能返回设备错误；前者返回设备提供的诊断字段，字节计数超过 JS 安全整数时拒绝解析。Mosaico 安装的最低 Recovery 版本检查与设备一致：接受 `X.Y` 或 `X.Y.Z`，按数字段比较并忽略后缀。通用 `UpdateWorkflow` 默认使用 SemVer，也可通过 `recoveryVersionSatisfies` 指定产品规则。
+`ideaImportStatus()` 调用 `0x1202/12` 查询 IDEA 状态与导入能力（`flash_size`、`import_release`、`release_key_ids`），支持 WebUSB 及其他已授权数据链路；`ideaStatus()` 在有控制链路时使用 `0x1202/9` 兼容旧固件，在仅数据链路时自动路由到 `0x1202/12`。`openIdeaDownload()` 与上述状态查询在旧固件上可能返回设备错误；状态字节计数超过 JS 安全整数时拒绝解析。Mosaico 安装的最低 Recovery 版本检查与设备一致：接受 `X.Y` 或 `X.Y.Z`，按数字段比较并忽略后缀。通用 `UpdateWorkflow` 默认使用 SemVer，也可通过 `recoveryVersionSatisfies` 指定产品规则。
+
+`saveToIdeas(unsignedBundle, { installNor: false, onProgress })` 把包保存到 Vibe Mode 的 Ideas 仓库，默认不写 NOR。`installNor: true` 在保存成功后安装到 NOR，但不会启动应用；NOR 安装失败时已保存的 Idea 保留。需要支持 Recovery RPC 0x1202/11–12 的 Vibe Mode；旧版本会返回设备错误。超时或断连时结果可能未知，请先查询设备状态，不要盲目重复提交。
+
+需要写入正式 6 位 IDEA ID 与双语 `mosaico-ideas/device-release/1` 资源时，可使用 `inspectIdeaRelease({ manifest, signature, files }, { trustedPublicKeys })` 完成离线/Web Crypto ECDSA P-384 + SHA-384 校验，再调用 `mosaico.importIdeaRelease(pkg, { installNor, onProgress })`。SDK 会在上传前通过 `0x1202/12` 检查 `import_release`、`flash_size` 与签名 `key_id`，随后把双语展示资源与 `manifest.sig` 暂存到 `/nand/system-update/<fw_sha>/.idea/` 并由设备端验签后原子提交到 `/nand/ideas/<code>/`。
+
+`stageBundle`、`installViaNand`、`saveToIdeas` 和 `importIdeaRelease` 的 `onProgress` 按 `staging`（上传）、`saving-idea`（设备复制）以及 `checking-nand`（读回校验）报告各阶段累计字节和总数；阶段结束不代表整个任务已经提交。
 
 `stageBundle()` 将组件先写入 `system-update/<manifest hash>/`，最后发布 manifest，不自动开始安装。当前 NAND 路径只接受无签名包，避免把主机验签误当成设备 NAND 安装后端的验签。在线安装和 NAND 暂存/安装是独立操作。
 
@@ -256,15 +271,15 @@ SDK 同步分发事件，用户回调应保持短小。原始 console 字节在�
 
 | 层 | 模块 | 职责 |
 | --- | --- | --- |
-| L1 | `transport` | Web Serial 和字节流生命周期 |
+| L1 | `transport` | WebUSB、Web Serial 和字节流生命周期 |
 | L2 | `protocol` | 帧、COBS、CRC32、TLV、console 记录 |
 | L3 | `session` | 握手、owner、序列号、请求匹配、流控 |
 | L4 | `services` | RPC、FILE、OTA、System Update、媒体等协议 |
-| L5 | `device`、`client` | 双链路配对、能力路由、显式连接与重连 |
+| L5 | `device`、`client` | WebUSB 单 data 链路、双 CDC 配对、能力路由与重连 |
 | L6 | `workflows`、`extensions/mosaico` | 跨 boot 验收及产品流程 |
 | L7 | `examples/browser`、使用方页面 | 用户授权、展示和操作入口 |
 
-运行时依赖为 `fflate` 和 `@noble/hashes`。核心入口不导入 ZIP 解压器；只在 bundle 入口使用。Web Serial、Streams、Web Crypto、Canvas、Web Audio、WebCodecs 使用浏览器原生 API，未增加运行时依赖。包提供 `esp-iris-tools`、`/protocol`、`/bundle`、`/mosaico`、`/media` 五个 ESM 入口，无 Node polyfill。
+运行时依赖为 `fflate` 和 `@noble/hashes`。核心入口不导入 ZIP 解压器；只在 bundle 入口使用。WebUSB、Web Serial、Streams、Web Crypto、Canvas、Web Audio、WebCodecs 使用浏览器原生 API，未增加运行时依赖。包提供 `esp-iris-tools`、`/protocol`、`/bundle`、`/mosaico`、`/media` 五个 ESM 入口，无 Node polyfill。
 
 ## 开发和验证
 
@@ -282,13 +297,14 @@ pnpm test:browser
 - 示例：`vite@8.3.6`。
 - 单元测试：`vitest@5.1.0`。
 - `tsc --noEmit` 仅用于静态类型检查，不用于构建产物。
-- Playwright 验证真实 Chromium 中的模拟串口、RPC、文件上传/下载、安装中重新授权和取消、包预检、PNG/JPEG 渲染及原生 PCM/Opus 播放。
+- Playwright 验证 Chromium 中的模拟连接、RPC、文件上传/下载、安装中重新授权和取消、包预检、PNG/JPEG 渲染及原生 PCM/Opus 播放。
 - 协议测试使用 ESP-Iris 原始 golden vectors；签名样例由 Python zipfile/cryptography 生成，并经过参考加载器验证。
 
 自动化测试使用模拟设备，不能替代真机结果。当前环境未发现 `/dev/serial/by-id` 设备，未运行物理板卡烧录。硬件验收仍需逐项执行并记录实际结果：
 
 | 检查项 | 预期结果 | 当前证据 |
 | --- | --- | --- |
+| Windows / macOS / Linux WebUSB 接口与会话、拔插 | vendor bulk 连接、PING 保活、释放接口与重新枚举 | 待真机验证 |
 | Windows / macOS / Linux 串口打开、DTR/RTS | 不意外复位，正确区分 control/data | 待真机验证 |
 | 多设备选择、拔插、USB 重新枚举 | 只绑定目标身份，重新授权后继续观察 | 浏览器模拟验证通过；硬件待验证 |
 | NAND 文件上传/下载 | SHA-256 一致，取消后资源释放 | 模拟协议验证通过；硬件待验证 |
@@ -296,6 +312,14 @@ pnpm test:browser
 | 截图、持续媒体、音频、吞吐与长时间运行 | 有界内存、无混帧、无错误会话恢复 | Chromium 编解码/播放通过；设备流待验证 |
 
 真机验证应使用明确选择的测试板和可启动固件；`tests/fixtures/*.irisfw` 是非启动合成数据，不能用于物理烧录。
+
+### WebUSB 原始回显测试
+
+在运行 vendor bulk echo 测试固件的硬件上，可执行下面的命令，打开 `http://localhost:8000/examples/webusb-echo.html` 并点击测试按钮。页面通过 `WebUSBTransport.open(device, { sessionControls: false })` 打开原始 vendor 接口，检查不同包长度的回显内容，然后释放设备。运行 Iris 协议的固件使用默认 `sessionControls`。
+
+```sh
+pnpm exec vite --host 127.0.0.1 --port 8000
+```
 
 ## 来源与许可证
 

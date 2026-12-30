@@ -5,6 +5,7 @@ import {
   Send,
   Trash2,
 } from "lucide-preact";
+import { Capability } from "esp-iris-tools";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useI18n } from "../i18n";
 import {
@@ -12,9 +13,16 @@ import {
   consoleHistory,
   consoleLogs,
   deviceSnapshot,
+  audioPlaying,
+  videoStreaming,
+  enterDataMode,
+  exitDataMode,
+  isBusy,
   exportConsoleLogs,
   pushToast,
   sendConsoleCommand,
+  usesWebUsb,
+  wireMode,
 } from "../state/workbench";
 import { Button } from "../components/ui/Button";
 import { LinkGate } from "../components/ui/LinkGate";
@@ -22,6 +30,10 @@ import { LinkGate } from "../components/ui/LinkGate";
 export function ConsoleView() {
   const { t } = useI18n();
   const { online, control } = deviceSnapshot.value;
+  const usbLogsOnly = usesWebUsb.value && deviceSnapshot.value.data && !control;
+  const mode = wireMode.value;
+  const transition = mode === "entering-data" || mode === "exiting-data";
+  const canSwitch = !usesWebUsb.value && control && deviceSnapshot.value.device.supports(Capability.CONSOLE_DATA_SWITCH, "control");
   const logs = consoleLogs.value;
   const history = consoleHistory.value;
 
@@ -73,7 +85,7 @@ export function ConsoleView() {
   return (
     <section id="panel-console" class="flex flex-col gap-4 max-w-5xl">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <p class="text-sm text-[var(--text-secondary)]">{t("console.subtitle")}</p>
+        <p class="text-sm text-[var(--text-secondary)]">{t(usesWebUsb.value ? "console.usbSubtitle" : "console.subtitle")}</p>
         <div class="flex flex-wrap items-center gap-2 shrink-0">
           <Button
             variant={autoScroll ? "primary" : "secondary"}
@@ -98,7 +110,22 @@ export function ConsoleView() {
         </div>
       </div>
 
-      {!online ? <LinkGate require="any" /> : !control ? <LinkGate require="control" /> : null}
+      {!online ? <LinkGate require="any" /> : !control && !usbLogsOnly ? <LinkGate require="control" /> : null}
+
+      {canSwitch && (
+        <div class="flex items-center gap-3 text-sm text-[var(--text-secondary)]">
+          <span>{t(`console.wireMode.${mode ?? "console"}`)}</span>
+          {mode === "binary" || mode === "exiting-data" ? (
+            <Button size="sm" variant="secondary" disabled={isBusy.value || transition || videoStreaming.value || audioPlaying.value} onClick={exitDataMode}>
+              {transition ? t("console.wireMode.exiting-data") : t("console.exitDataMode")}
+            </Button>
+          ) : (
+            <Button size="sm" variant="secondary" disabled={isBusy.value || transition || deviceSnapshot.value.data} onClick={enterDataMode}>
+              {transition ? t("console.wireMode.entering-data") : t("console.enterDataMode")}
+            </Button>
+          )}
+        </div>
+      )}
 
       <div class="workbench-surface rounded-xl overflow-hidden flex flex-col">
         <pre
@@ -120,11 +147,11 @@ export function ConsoleView() {
             id="command"
             type="text"
             value={command}
-            disabled={!control}
+            disabled={!control || mode === "binary" || transition}
             autocomplete="off"
             aria-label={t("console.commandLabel")}
             placeholder={
-              control ? t("console.placeholderOnline") : t("console.placeholderOffline")
+              !control ? t("console.placeholderOffline") : mode === "binary" ? t("console.placeholderBinary") : t("console.placeholderOnline")
             }
             onInput={event => {
               setCommand((event.target as HTMLInputElement).value);
@@ -133,7 +160,7 @@ export function ConsoleView() {
             onKeyDown={handleKeyDown}
             class="flex-1 min-w-0 h-9 px-3 rounded-lg font-mono text-sm bg-[var(--surface-muted)] border border-[var(--border-strong)] text-[var(--text)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
           />
-          <Button id="send-command" type="submit" variant="primary" disabled={!control}>
+          <Button id="send-command" type="submit" variant="primary" disabled={!control || mode === "binary" || transition}>
             <Send class="w-3.5 h-3.5" />
             {t("common.send")}
           </Button>

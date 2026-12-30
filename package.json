@@ -1,7 +1,7 @@
 {
   "name": "esp-iris-tools",
   "version": "0.1.2",
-  "description": "Browser Web Serial SDK for ESP-Iris 0.2 and Mosaico devices",
+  "description": "Browser WebUSB and Web Serial SDK for ESP-Iris 0.2 and Mosaico devices",
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -75,6 +75,7 @@
   },
   "keywords": [
     "esp-iris",
+    "webusb",
     "webserial",
     "esp32",
     "mosaico"

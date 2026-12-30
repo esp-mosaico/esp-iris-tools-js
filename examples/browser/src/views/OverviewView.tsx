@@ -24,6 +24,10 @@ import {
   selectTab,
   StatusTags,
   supports,
+  setTransportMode,
+  transportMode,
+  isWebSerialSupported,
+  usesWebUsb,
 } from "../state/workbench";
 import { Button } from "../components/ui/Button";
 
@@ -35,7 +39,7 @@ function calcUsedRatio(free: number, total: number): number | null {
 
 export function OverviewView() {
   const { t } = useI18n();
-  const { info, online, control, data, currentStatus, capabilities } = deviceSnapshot.value;
+  const { info, online, control, data, dataAvailable, device, currentStatus, capabilities } = deviceSnapshot.value;
   const busy = isBusy.value;
 
   if (!info) {
@@ -48,11 +52,16 @@ export function OverviewView() {
               {t("overview.heroTitle")}
             </h1>
             <p class="text-[15px] text-[var(--text-secondary)] leading-relaxed">
-              {t("overview.heroLead")}
+              {t(usesWebUsb.value ? "overview.usbHeroLead" : "overview.heroLead")}
             </p>
           </div>
 
           <div class="flex flex-wrap items-center gap-3 pt-1">
+            <label class="sr-only" for="transport-mode">{t("connection.transport")}</label>
+            <select id="transport-mode" class="h-10 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-sm text-[var(--text)]" value={transportMode.value} disabled={busy || !!info} onChange={event => setTransportMode((event.currentTarget as HTMLSelectElement).value as "webusb" | "webserial")}>
+              <option value="webusb">WebUSB</option>
+              <option value="webserial" disabled={!isWebSerialSupported.value}>Web Serial</option>
+            </select>
             <Button
               id="connect"
               variant="primary"
@@ -61,7 +70,7 @@ export function OverviewView() {
               onClick={connectSelectedPort}
             >
               <Usb class="w-4 h-4" />
-              {t("common.connect")}
+              {t(usesWebUsb.value ? "connection.connectAny" : "common.connect")}
             </Button>
             <Button
               variant="secondary"
@@ -78,25 +87,25 @@ export function OverviewView() {
         <div class="border-t border-[var(--border)] pt-7 grid grid-cols-1 md:grid-cols-2 gap-8">
           <div class="space-y-1.5">
             <h3 class="text-sm font-semibold text-[var(--text)]">
-              {t("overview.step1Title")}
+              {t(usesWebUsb.value ? "overview.usbStep1Title" : "overview.step1Title")}
             </h3>
             <p class="text-sm text-[var(--text-secondary)] leading-relaxed">
-              {t("overview.step1Body")}
+              {t(usesWebUsb.value ? "overview.usbStep1Body" : "overview.step1Body")}
             </p>
           </div>
           <div class="space-y-1.5">
             <h3 class="text-sm font-semibold text-[var(--text)]">
-              {t("overview.step2Title")}
+              {t(usesWebUsb.value ? "overview.usbStep2Title" : "overview.step2Title")}
             </h3>
             <p class="text-sm text-[var(--text-secondary)] leading-relaxed">
-              {t("overview.step2Body")}
+              {t(usesWebUsb.value ? "overview.usbStep2Body" : "overview.step2Body")}
             </p>
           </div>
         </div>
 
         <div class="border-t border-[var(--border)] pt-5">
           <p class="text-[13px] text-[var(--text-muted)] leading-relaxed max-w-2xl">
-            {t("overview.hint")}
+            {t(usesWebUsb.value ? "overview.usbHint" : "overview.hint")}
           </p>
         </div>
       </section>
@@ -117,8 +126,10 @@ export function OverviewView() {
       ? calcUsedRatio(currentStatus.freeSpiram, currentStatus.totalSpiram)
       : null;
 
-  const showAddOtherLink = online && !(control && data) && (data || info.dataAvailable);
-  const showControlOnly = control && !data && !info.dataAvailable;
+  const showAddOtherLink = !usesWebUsb.value && online && !(control && data) && (data || info.dataAvailable);
+  const switchableCdc0 = !usesWebUsb.value && control && !data && device.supports(Capability.CONSOLE_DATA_SWITCH, "control");
+  const binaryMode = device.wireMode === "binary" || device.wireMode === "entering-data" || device.wireMode === "exiting-data";
+  const showControlOnly = control && !dataAvailable;
   const canRefresh = !busy && online && supports(Capability.STATUS);
 
   const { fields: _fields, ...hello } = info;
@@ -136,7 +147,7 @@ export function OverviewView() {
                 {t("connection.offlineBannerTitle")}
               </div>
               <p class="text-[13px] text-[var(--text-secondary)] mt-0.5">
-                {t("connection.offlineBannerBody")}
+                {t(usesWebUsb.value ? "connection.offlineBannerUsbBody" : "connection.offlineBannerBody")}
               </p>
             </div>
           </div>
@@ -154,17 +165,17 @@ export function OverviewView() {
             <div>
               <div class="text-sm font-medium text-[var(--text)]">
                 {control
-                  ? t("connection.remainingDataTitle")
+                  ? t(switchableCdc0 ? "connection.remainingDataSwitchableTitle" : "connection.remainingDataTitle")
                   : t("connection.remainingControlTitle")}
               </div>
               <p class="text-[13px] text-[var(--text-muted)] mt-0.5">
                 {control
-                  ? t("connection.remainingDataHint")
+                  ? t(switchableCdc0 ? "connection.remainingDataSwitchableHint" : "connection.remainingDataHint")
                   : t("connection.remainingControlHint")}
               </p>
             </div>
           </div>
-          <Button variant="primary" size="sm" disabled={busy} onClick={connectSelectedPort}>
+          <Button variant="primary" size="sm" disabled={busy || (control && binaryMode)} onClick={connectSelectedPort}>
             {control ? t("connection.connectData") : t("connection.connectControl")}
           </Button>
         </div>

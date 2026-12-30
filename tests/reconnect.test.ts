@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import { IrisClient } from "../src/client";
+import { Capability } from "../src/protocol/constants";
 import type { SerialPortLike } from "../src/transport/types";
 import { MockDevice } from "./helpers/device";
 class Port implements SerialPortLike {
@@ -78,4 +79,18 @@ it("keeps both remembered roles when auto-detecting data after control", async (
   await client.reconnect({ timeoutMs: 2000, selectionDelayMs: 0,
     onPortSelection: async request => { expect(request.role).toBe("control"); return new Port(next); } });
   expect(client.device.hasLink("control")).toBe(true);
+});
+
+it("reconnects a switched CDC0 for data work without selecting a second port", async () => {
+  const { client, boot } = await disconnected();
+  const next = new MockDevice("control"); next.bootId++;
+  next.caps |= Capability.CONSOLE_DATA_SWITCH;
+  const selected: string[] = [];
+  await client.reconnect({ previousBootId: boot, data: true, timeoutMs: 2000, selectionDelayMs: 0,
+    onPortSelection: async request => { selected.push(request.role); return new Port(next); } });
+  expect(selected).toEqual(["control"]);
+  expect(client.device.hasLink("control")).toBe(true);
+  expect(client.device.hasLink("data")).toBe(false);
+  expect(client.device.wireMode).toBe("binary");
+  expect((await client.device.files.volumes()).volumes[0]!.id).toBe("nand");
 });

@@ -3,6 +3,7 @@ import {
   Capability,
   Channel,
   IrisClient,
+  IrisError,
   OtaWorkflow,
   TlvTag,
   UpdateWorkflow,
@@ -10,6 +11,7 @@ import {
   type FileMetadata,
   type IrisDevice,
   type PortSelectionRequest,
+  type DeviceSelectionRequest,
   type SerialPortLike,
   type SessionRoute,
 } from "esp-iris-tools";
@@ -19,7 +21,12 @@ import {
   type FirmwareImage,
   type IrisFwBundle,
 } from "esp-iris-tools/bundle";
-import { MosaicoClient } from "esp-iris-tools/mosaico";
+import {
+  inspectIdeaRelease,
+  isIdeaBundleCompatible,
+  MosaicoClient,
+  type IdeaReleasePackage,
+} from "esp-iris-tools/mosaico";
 import { hex, unhex } from "esp-iris-tools/protocol";
 import {
   drawImageFrame,
@@ -29,14 +36,26 @@ import {
 } from "esp-iris-tools/media";
 import { t, type TranslateFn } from "../i18n";
 import { describeError, formatBytes, formatClock, stageLabel } from "../lib/format";
+import {
+  parseIdeaReleaseFiles,
+  parseIdeaReleaseKeys,
+  parseIdeaReleaseZip,
+} from "../lib/idea-release";
 
 export type NavTab = "overview" | "screen" | "console" | "files" | "firmware" | "advanced";
 export type DeviceStatus = Awaited<ReturnType<IrisDevice["control"]["status"]>>;
 export type FileEntry = FileMetadata & { name: string };
 export type PreparedFirmware =
   | { kind: "bundle"; file: File; bundle: IrisFwBundle }
-  | { kind: "image"; file: File; image: FirmwareImage };
-export type InstallMethod = "online" | "nand" | "recovery" | "application";
+  | { kind: "image"; file: File; image: FirmwareImage }
+  | {
+      kind: "idea-release";
+      label: string;
+      size: number;
+      pkg: IdeaReleasePackage;
+      source: { kind: "zip"; file: File } | { kind: "folder"; files: File[] };
+    };
+export type InstallMethod = "online" | "nand" | "ideas" | "idea-release" | "recovery" | "application";
 
 export interface ToastItem {
   id: number;
@@ -89,7 +108,13 @@ export interface MediaStatusInfo {
 }
 
 export type FirmwareInstallResult =
-  | { kind: "success"; outcome: { verified: true; info: DeviceStatus } }
+  | {
+      kind: "success";
+      outcome: { verified: true; info: DeviceStatus };
+      method: InstallMethod;
+      installedNor?: boolean;
+      ideaCode?: string;
+    }
   | { kind: "error"; error: unknown };
 
 export interface RpcHistoryItem {
@@ -103,6 +128,7 @@ export interface RpcHistoryItem {
 
 export interface FilesState {
   stale: boolean;
+  loadFailed: boolean;
   volume: string;
   dir: string;
   entries: FileEntry[];
@@ -137,6 +163,10 @@ let lastFrame: ImageFrame | undefined;
 export const activeTab = signal<NavTab>("overview");
 export const mobileNavOpen = signal(false);
 export const deviceRevision = signal(0);
+export const wireMode = computed(() => {
+  void deviceRevision.value;
+  return client.device.wireMode;
+});
 export const deviceStatus = signal<DeviceStatus | undefined>(undefined);
 export const operation = signal<ActiveOperation | null>(null);
 export const toasts = signal<ToastItem[]>([]);
@@ -153,6 +183,7 @@ export const consoleHistory = signal<string[]>([]);
 
 export const filesState = signal<FilesState>({
   stale: true,
+  loadFailed: false,
   volume: "",
   dir: "",
   entries: [],
@@ -161,10 +192,12 @@ export const filesState = signal<FilesState>({
 });
 
 export const selectedFirmwareFile = signal<File | null>(null);
+export const selectedIdeaReleaseFolder = signal<File[] | null>(null);
 export const selectedPublicKeyFile = signal<File | null>(null);
 export const preparedFirmware = signal<PreparedFirmware | null>(null);
 export const firmwareInspectError = signal<unknown>(null);
 export const installMethod = signal<InstallMethod>("online");
+export const saveIdeaToNor = signal(false);
 export const installStages = signal<string[]>([]);
 export const firmwareResult = signal<FirmwareInstallResult | null>(null);
 
@@ -176,7 +209,14 @@ export const rpcHistory = signal<RpcHistoryItem[]>([]);
 
 export const isBusy = computed(() => operation.value !== null);
 
-export const isSerialSupported = computed(
+export const isTransportSupported = computed(
+  () => typeof navigator !== "undefined" && window.isSecureContext && (transportMode.value === "webusb"
+    ? !!(navigator as Navigator & { usb?: unknown }).usb
+    : "serial" in navigator),
+);
+export const transportMode = signal<"webusb" | "webserial">("webusb");
+export const usesWebUsb = computed(() => transportMode.value === "webusb");
+export const isWebSerialSupported = computed(
   () => typeof navigator !== "undefined" && "serial" in navigator && window.isSecureContext,
 );
 
@@ -187,6 +227,7 @@ export const deviceSnapshot = computed(() => {
   const online = d.connected;
   const control = d.hasLink("control");
   const data = d.hasLink("data");
+  const dataAvailable = d.canUseData();
   const isMosaico = info?.productContract === "esp-mosaico/v2";
   const status = deviceStatus.value;
   const currentStatus = info && status?.bootId === info.bootId ? status : undefined;
@@ -201,6 +242,7 @@ export const deviceSnapshot = computed(() => {
     online,
     control,
     data,
+    dataAvailable,
     isMosaico,
     currentStatus,
     capabilities,
@@ -209,6 +251,7 @@ export const deviceSnapshot = computed(() => {
 
 export function supports(capability: bigint, route: SessionRoute = "any"): boolean {
   void deviceRevision.value;
+  if (route === "data") return client.device.canUseData(capability);
   return client.device.supports(capability, route);
 }
 
@@ -221,17 +264,29 @@ function appendLog(text: string) {
 }
 
 function createClient(): IrisClient {
-  const current = new IrisClient({ onPortSelection: requestReselection });
+  const current = new IrisClient({ transport: transportMode.value,
+    onDeviceSelection: request => requestReselection(request, () => client.requestDevice()),
+    onPortSelection: request => requestReselection(request, () => client.requestPort()),
+  });
   const decoder = new TextDecoder();
   current.device.on("console", bytes => {
     if (client === current) appendLog(decoder.decode(bytes, { stream: true }));
   });
+  current.device.on("frame", frame => {
+    if (client !== current || frame.channel !== Channel.LOG || frame.type !== 1 || frame.payload.length < 16) return;
+    const length = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength).getUint16(14, true);
+    if (length > frame.payload.length - 16) return;
+    appendLog(decoder.decode(frame.payload.subarray(16, 16 + length), { stream: true }));
+  });
   current.device.on("connection", event => {
     if (client !== current) return;
-    if (event.role === "data" && event.connected) {
-      filesState.value = { ...filesState.value, stale: true };
+    if (event.connected && (event.role === "data" || current.device.canUseData(Capability.FILE))) {
+      filesState.value = { ...filesState.value, stale: true, loadFailed: false };
     }
     bumpDevice();
+  });
+  current.device.on("wireModeChanged", () => {
+    if (client === current) bumpDevice();
   });
   return current;
 }
@@ -252,8 +307,19 @@ export function pushToast(
 }
 
 export function pushErrorToast(error: unknown) {
-  const tone = describeError(error, t).tone;
-  pushToast(translate => describeError(error, translate).text, tone);
+  if (usesWebUsb.value && error instanceof DOMException && error.name === "NotFoundError") {
+    pushToast(translate => translate("support.usbCancelled"));
+    return;
+  }
+  if (usesWebUsb.value && error instanceof IrisError &&
+      (error.code === "PORT_OPEN" || error.code === "UNSUPPORTED")) {
+    const linux = error.code === "PORT_OPEN" && /Linux/i.test(navigator.userAgent);
+    pushToast(translate => translate("support.webusbHint") +
+      (linux ? " " + translate("support.linuxUdev") : ""), "error");
+    return;
+  }
+  const tone = describeError(error, t, transportMode.value).tone;
+  pushToast(translate => describeError(error, translate, transportMode.value).text, tone);
 }
 
 export function dismissToast(id: number) {
@@ -351,44 +417,52 @@ async function runOperation(
 
 // ---- Connection management ----------------------------------------------------------------
 
-/** requestPort() must be called synchronously inside the click handler to keep user activation. */
-function pickPort(): Promise<SerialPortLike> {
-  try {
-    const selection = client.requestPort();
-    selection.catch(() => {});
-    return selection;
-  } catch (error) {
-    return Promise.reject(error);
-  }
-}
-
 async function refreshDeviceStatusInternal(signal: AbortSignal) {
   if (client.device.connected && client.device.supports(Capability.STATUS)) {
     deviceStatus.value = await client.device.control.status({ signal });
   }
 }
 
+/** Start the picker synchronously inside the click handler. */
 export function connectSelectedPort() {
   if (activeController) return;
-  const selection = pickPort();
+  if (!isTransportSupported.value) {
+    pushToast(translate => translate("support.unsupported"), "warn");
+    return;
+  }
+  const mode = transportMode.value;
+  if (mode === "webusb") {
+    const selection = client.requestDevice();
+    selection.catch(() => {});
+    void runOperation(translate => translate("connection.connecting"), async signal => {
+      await client.connectUSB(await selection, signal);
+      return finishConnect(signal);
+    }).then(ok => { if (ok) loadFilesIfVisible(); });
+    return;
+  }
+  const selection = client.requestPort();
+  selection.catch(() => {});
   void runOperation(
     translate => translate("connection.connecting"),
     async signal => {
       await client.connect(await selection, "auto", signal);
-      dataWanted = client.device.hasLink("data");
-      await refreshDeviceStatusInternal(signal);
-      const hasCtrl = client.device.hasLink("control");
-      const hasData = client.device.hasLink("data");
-      return translate =>
-        hasCtrl && hasData
-          ? translate("connection.connectedBothNotice")
-          : hasData
-            ? translate("connection.connectedDataNotice")
-            : translate("connection.connectedControlNotice");
+      return finishConnect(signal);
     },
   ).then(ok => {
     if (ok) loadFilesIfVisible();
   });
+}
+
+async function finishConnect(signal: AbortSignal) {
+  dataWanted = client.device.hasLink("data");
+  await refreshDeviceStatusInternal(signal);
+  const hasCtrl = client.device.hasLink("control");
+  const hasData = client.device.hasLink("data");
+  return (translate: TranslateFn) => hasCtrl && hasData
+    ? translate("connection.connectedBothNotice")
+    : hasData
+      ? translate(transportMode.value === "webusb" ? "connection.connectedUsbDataNotice" : "connection.connectedDataNotice")
+      : translate("connection.connectedControlNotice");
 }
 
 export function reconnectDevice() {
@@ -429,6 +503,7 @@ export async function disconnectDevice() {
   dataWanted = false;
   filesState.value = {
     stale: true,
+    loadFailed: false,
     volume: "",
     dir: "",
     entries: [],
@@ -444,14 +519,14 @@ export async function disconnectDevice() {
   pushToast(translate => translate("connection.disconnectedNotice"), "info");
 }
 
-function requestReselection(request: PortSelectionRequest): Promise<SerialPortLike> {
+function requestReselection<T>(request: PortSelectionRequest | DeviceSelectionRequest, pick: () => Promise<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     let settled = false;
     const cleanup = () => {
       reselect.value = null;
       request.signal.removeEventListener("abort", aborted);
     };
-    const finish = (port?: SerialPortLike, error?: unknown) => {
+    const finish = (port?: T, error?: unknown) => {
       if (settled) return;
       settled = true;
       cleanup();
@@ -468,7 +543,7 @@ function requestReselection(request: PortSelectionRequest): Promise<SerialPortLi
     const onChoose = () => {
       if (!reselect.value) return;
       reselect.value = { ...reselect.value, picking: true };
-      pickPort().then(
+      pick().then(
         port => finish(port),
         error => {
           // Closing the browser port picker does not abandon the installation.
@@ -490,6 +565,13 @@ function requestReselection(request: PortSelectionRequest): Promise<SerialPortLi
       onCancel: () => finish(),
     };
   });
+}
+
+export function setTransportMode(mode: "webusb" | "webserial") {
+  if (activeController || client.device.connected) return;
+  transportMode.value = mode;
+  client = createClient();
+  bumpDevice();
 }
 
 // ---- Navigation ---------------------------------------------------------------------------
@@ -667,6 +749,24 @@ export async function sendConsoleCommand(line: string): Promise<boolean> {
   }
 }
 
+export async function enterDataMode(): Promise<void> {
+  if (operation.value) return;
+  try {
+    await client.device.enterDataMode();
+  } catch (error) {
+    pushErrorToast(error);
+  }
+}
+
+export async function exitDataMode(): Promise<void> {
+  if (operation.value) return;
+  try {
+    await client.device.exitDataMode();
+  } catch (error) {
+    pushErrorToast(error);
+  }
+}
+
 export function clearConsoleLogs() {
   consoleLogs.value = "";
 }
@@ -705,27 +805,32 @@ export function loadFilesIfVisible() {
   if (
     activeTab.value !== "files" ||
     !filesState.value.stale ||
-    !client.device.hasLink("data") ||
-    !client.device.supports(Capability.FILE, "data")
+    !client.device.canUseData(Capability.FILE)
   ) {
     return;
   }
   void runOperation(
     translate => translate("files.loadingList"),
     async signal => {
-      const { volumes } = await client.device.files.volumes({ signal });
-      const volumeIds = volumes.map(v => v.id);
-      const volume = volumeIds[0] ?? "";
-      filesState.value = {
-        ...filesState.value,
-        volumes: volumeIds,
-        volume,
-        dir: "",
-        entries: [],
-        truncated: false,
-      };
-      if (volume) await loadDirectoryInternal(signal);
-      filesState.value = { ...filesState.value, stale: false };
+      filesState.value = { ...filesState.value, loadFailed: false };
+      try {
+        const { volumes } = await client.device.files.volumes({ signal });
+        const volumeIds = volumes.map(v => v.id);
+        const volume = volumeIds[0] ?? "";
+        filesState.value = {
+          ...filesState.value,
+          volumes: volumeIds,
+          volume,
+          dir: "",
+          entries: [],
+          truncated: false,
+        };
+        if (volume) await loadDirectoryInternal(signal);
+        filesState.value = { ...filesState.value, stale: false, loadFailed: false };
+      } catch (error) {
+        filesState.value = { ...filesState.value, stale: true, loadFailed: true };
+        throw error;
+      }
     },
   );
 }
@@ -752,6 +857,10 @@ export function openFileDirectory(dir: string) {
 }
 
 export function refreshFiles() {
+  if (filesState.value.stale) {
+    loadFilesIfVisible();
+    return;
+  }
   void runOperation(translate => translate("files.loadingDir"), loadDirectoryInternal);
 }
 
@@ -899,7 +1008,8 @@ export async function deleteDeviceEntry(entry: FileEntry) {
 
 export function availableInstallMethods(prepared: PreparedFirmware | null): InstallMethod[] {
   if (!prepared) return [];
-  return prepared.kind === "bundle" ? ["online", "nand"] : ["recovery", "application"];
+  if (prepared.kind === "idea-release") return ["idea-release"];
+  return prepared.kind === "bundle" ? ["online", "nand", "ideas"] : ["recovery", "application"];
 }
 
 export function getInstallMethodBlocker(
@@ -910,14 +1020,21 @@ export function getInstallMethodBlocker(
   if (!prepared) return undefined;
   const d = client.device;
   const isMosaico = d.info?.productContract === "esp-mosaico/v2";
-  if (method === "nand" && prepared.kind === "bundle") {
-    if (prepared.bundle.signatureVerified) return translate("firmware.blockerNandSigned");
+  if (method === "idea-release" && prepared.kind === "idea-release") {
     if (d.info && !isMosaico) return translate("firmware.blockerNandMosaico");
     if (d.connected && d.info?.firmwareRole !== 2) return translate("firmware.blockerNandRole");
-    if (d.hasLink("data") && !d.supports(Capability.FILE, "data")) {
+    if (!d.canUseData(Capability.FILE)) return translate("firmware.blockerNoFileService");
+    if (!d.supports(Capability.RPC)) return translate("firmware.blockerNoRpc");
+  } else if ((method === "nand" || method === "ideas") && prepared.kind === "bundle") {
+    if (prepared.bundle.signatureVerified) return translate("firmware.blockerNandSigned");
+    if (method === "ideas" && !isIdeaBundleCompatible(prepared.bundle))
+      return translate("firmware.blockerIdeaBundle");
+    if (d.info && !isMosaico) return translate("firmware.blockerNandMosaico");
+    if (d.connected && d.info?.firmwareRole !== 2) return translate("firmware.blockerNandRole");
+    if (!d.canUseData(Capability.FILE)) {
       return translate("firmware.blockerNoFileService");
     }
-  } else if (d.hasLink("data")) {
+  } else if (d.canUseData()) {
     const enterRecovery =
       d.info?.firmwareRole !== 2 && (prepared.kind === "bundle" || method === "recovery");
     if (enterRecovery && !d.supports(Capability.RPC)) {
@@ -925,7 +1042,7 @@ export function getInstallMethodBlocker(
     }
     if (
       !enterRecovery &&
-      !d.supports(prepared.kind === "bundle" ? Capability.SYSTEM_UPDATE : Capability.OTA, "data")
+      !d.canUseData(prepared.kind === "bundle" ? Capability.SYSTEM_UPDATE : Capability.OTA)
     ) {
       return translate("firmware.blockerNoUpdateCap");
     }
@@ -937,9 +1054,15 @@ export async function inspectFirmwareFiles(
   fwFile: File | null = selectedFirmwareFile.value,
   keyFile: File | null = selectedPublicKeyFile.value,
 ) {
+  if (!fwFile && selectedIdeaReleaseFolder.value) {
+    await inspectIdeaReleaseFolder(selectedIdeaReleaseFolder.value, keyFile);
+    return;
+  }
   selectedFirmwareFile.value = fwFile;
+  if (fwFile) selectedIdeaReleaseFolder.value = null;
   selectedPublicKeyFile.value = keyFile;
   preparedFirmware.value = null;
+  saveIdeaToNor.value = false;
   firmwareInspectError.value = null;
   firmwareResult.value = null;
   installStages.value = [];
@@ -958,6 +1081,17 @@ export async function inspectFirmwareFiles(
             kind: "image",
             file: fwFile,
             image: inspectFirmware(new Uint8Array(await fwFile.arrayBuffer())),
+          };
+        } else if (/\.zip$/i.test(fwFile.name)) {
+          const input = await parseIdeaReleaseZip(new Uint8Array(await fwFile.arrayBuffer()), signal);
+          const trustedPublicKeys = keyFile ? await parseIdeaReleaseKeys(keyFile, input.signature) : undefined;
+          const pkg = await inspectIdeaRelease(input, trustedPublicKeys ? { trustedPublicKeys } : {});
+          next = {
+            kind: "idea-release",
+            label: fwFile.name,
+            size: fwFile.size,
+            pkg,
+            source: { kind: "zip", file: fwFile },
           };
         } else {
           next = {
@@ -981,7 +1115,51 @@ export async function inspectFirmwareFiles(
   );
 }
 
+export async function inspectIdeaReleaseFolder(
+  fileList: FileList | File[],
+  keyFile: File | null = selectedPublicKeyFile.value,
+) {
+  const files = Array.from(fileList);
+  if (!files.length) return;
+  selectedFirmwareFile.value = null;
+  selectedIdeaReleaseFolder.value = files;
+  selectedPublicKeyFile.value = keyFile;
+  preparedFirmware.value = null;
+  saveIdeaToNor.value = false;
+  firmwareInspectError.value = null;
+  firmwareResult.value = null;
+  installStages.value = [];
+
+  await runOperation(
+    translate => translate("firmware.inspecting"),
+    async signal => {
+      try {
+        const input = await parseIdeaReleaseFiles(files, signal);
+        const trustedPublicKeys = keyFile ? await parseIdeaReleaseKeys(keyFile, input.signature) : undefined;
+        const pkg = await inspectIdeaRelease(input, trustedPublicKeys ? { trustedPublicKeys } : {});
+        const firstRel = files[0]?.webkitRelativePath;
+        const folderName = firstRel && firstRel.includes("/") ? firstRel.split("/")[0]! : "IDEA release";
+        const next: PreparedFirmware = {
+          kind: "idea-release",
+          label: folderName,
+          size: files.reduce((sum, f) => sum + f.size, 0),
+          pkg,
+          source: { kind: "folder", files },
+        };
+        preparedFirmware.value = next;
+        installMethod.value = "idea-release";
+      } catch (error) {
+        firmwareInspectError.value = error;
+      }
+    },
+  );
+}
+
 export function clearFirmwarePublicKey() {
+  if (selectedIdeaReleaseFolder.value && !selectedFirmwareFile.value) {
+    void inspectIdeaReleaseFolder(selectedIdeaReleaseFolder.value, null);
+    return;
+  }
   void inspectFirmwareFiles(selectedFirmwareFile.value, null);
 }
 
@@ -990,21 +1168,37 @@ export async function startFirmwareInstall() {
   const info = client.device.info;
   if (!target || !info) return;
   const method = installMethod.value;
+  const installNor = saveIdeaToNor.value;
+  const targetLabel = target.kind === "idea-release" ? target.label : target.file.name;
 
   const methodTitleKey: Record<InstallMethod, string> = {
     online: "firmware.methodOnlineTitle",
     nand: "firmware.methodNandTitle",
+    ideas: "firmware.methodIdeasTitle",
+    "idea-release": "firmware.methodIdeaReleaseTitle",
     recovery: "firmware.methodRecoveryTitle",
     application: "firmware.methodAppTitle",
   };
 
+  const confirmMessage =
+    target.kind === "idea-release"
+      ? t(installNor ? "firmware.confirmIdeaReleaseNorBody" : "firmware.confirmIdeaReleaseBody", {
+          file: targetLabel,
+          code: target.pkg.code,
+        })
+      : method === "ideas"
+        ? t(installNor ? "firmware.confirmIdeaNorBody" : "firmware.confirmIdeaBody", { file: targetLabel })
+        : t("firmware.confirmBody", { file: targetLabel, method: t(methodTitleKey[method]) });
+
+  const confirmLabel =
+    target.kind === "idea-release"
+      ? t("firmware.importIdeaReleaseButton")
+      : t(method === "ideas" ? "firmware.saveIdeaButton" : "firmware.installButton");
+
   const confirmed = await confirmDialog({
     title: t("firmware.confirmTitle", { target: info.projectName || info.deviceId }),
-    message: t("firmware.confirmBody", {
-      file: target.file.name,
-      method: t(methodTitleKey[method]),
-    }),
-    confirmLabel: t("firmware.installButton"),
+    message: confirmMessage,
+    confirmLabel,
   });
   if (!confirmed) return;
 
@@ -1039,11 +1233,23 @@ export async function startFirmwareInstall() {
             onStage,
             onProgress,
           });
+        } else if (target.kind === "idea-release") {
+          outcome = await new MosaicoClient(client).importIdeaRelease(target.pkg, {
+            signal,
+            installNor,
+            onStage,
+            onProgress,
+          });
+        } else if (method === "ideas") {
+          outcome = await new MosaicoClient(client).saveToIdeas(target.bundle, {
+            signal, installNor, onStage, onProgress,
+          });
         } else if (method === "nand") {
           onStage("staging");
           outcome = await new MosaicoClient(client).installViaNand(target.bundle, {
             signal,
             onStage,
+            onProgress,
           });
         } else {
           outcome = await (
@@ -1052,8 +1258,18 @@ export async function startFirmwareInstall() {
         }
         recordStage("verified");
         deviceStatus.value = outcome.info;
-        firmwareResult.value = { kind: "success", outcome };
-        return translate => translate("firmware.resultSuccessNotice");
+        const ideaCode = target.kind === "idea-release" ? target.pkg.code : undefined;
+        firmwareResult.value = {
+          kind: "success",
+          outcome,
+          method,
+          installedNor: (method === "ideas" || method === "idea-release") && installNor,
+          ideaCode,
+        };
+        return translate =>
+          method === "idea-release"
+            ? translate("firmware.resultIdeaReleaseNotice", { code: ideaCode ?? "" })
+            : translate(method === "ideas" ? "firmware.resultIdeasNotice" : "firmware.resultSuccessNotice");
       } catch (error) {
         firmwareResult.value = { kind: "error", error };
         throw error;

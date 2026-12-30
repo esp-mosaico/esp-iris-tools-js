@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- SDK 和浏览器示例默认使用 WebUSB，保留 Web Serial。新增 USB 设备选择、Data 会话保活、重连、实时日志和原始回显测试。
+
 - Mosaico 在线和 NAND 安装的最低 Recovery 版本检查对齐设备端数字版本规则；通用更新工作流支持自定义比较规则。
 - 新增 `ideaStatus()` 和 `openIdeaDownload()`，用于访问较新 Vibe Mode 的本地 IDEA 诊断和下载页面 RPC。
 

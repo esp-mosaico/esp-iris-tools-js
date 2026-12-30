@@ -13,7 +13,7 @@ export class Mutex {
     try { throwIfAborted(signal); return await fn(); } finally { release(); }
   }
 }
-function withSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+export function withSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return promise;
   throwIfAborted(signal);
   return new Promise<T>((resolve, reject) => {

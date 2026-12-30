@@ -30,7 +30,7 @@ import { LinkGate } from "../components/ui/LinkGate";
 
 export function ScreenView() {
   const { t } = useI18n();
-  const { online, data } = deviceSnapshot.value;
+  const { online } = deviceSnapshot.value;
   const busy = isBusy.value;
   const streaming = videoStreaming.value;
   const playing = audioPlaying.value;
@@ -139,7 +139,7 @@ export function ScreenView() {
         </div>
       </div>
 
-      {!online ? <LinkGate require="any" /> : !data ? <LinkGate require="data" /> : null}
+      {!online ? <LinkGate require="any" /> : null}
 
       <div class="workbench-surface rounded-xl overflow-hidden">
         <div class="relative min-h-[380px] p-5 bg-[#101418] grid place-items-center overflow-auto">

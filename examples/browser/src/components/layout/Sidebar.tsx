@@ -34,6 +34,7 @@ import {
   selectTab,
   supports,
   type NavTab,
+  usesWebUsb,
 } from "../../state/workbench";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
@@ -55,14 +56,15 @@ const NAV_ITEMS: NavItemConfig[] = [
 
 export function Sidebar() {
   const { locale, locales, setLocale, t } = useI18n();
-  const { info, online, control, data } = deviceSnapshot.value;
+  const { info, online, control, data, device } = deviceSnapshot.value;
   const busy = isBusy.value;
   const currentTab = activeTab.value;
   const isOpen = mobileNavOpen.value;
   const theme = themeSignal.value;
   const [copiedId, setCopiedId] = useState(false);
 
-  const showAddOtherLink = online && !(control && data) && (data || !!info?.dataAvailable);
+  const showAddOtherLink = !usesWebUsb.value && online && !(control && data) && (data || !!info?.dataAvailable);
+  const binaryMode = device.wireMode === "binary" || device.wireMode === "entering-data" || device.wireMode === "exiting-data";
   const canRefresh = !busy && online && supports(Capability.STATUS);
   const ThemeIcon = theme === "light" ? Sun : theme === "dark" ? Moon : Monitor;
 
@@ -167,12 +169,14 @@ export function Sidebar() {
           </div>
 
           <div class="flex flex-col gap-1.5 pt-0.5 text-xs">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-[var(--text-muted)]">{t("connection.controlPort")}</span>
-              <Badge id="control-link" tone={control ? "success" : "neutral"} dot>
-                {control ? t("connection.online") : t("connection.notConnected")}
-              </Badge>
-            </div>
+            {(!usesWebUsb.value || control) && (
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[var(--text-muted)]">{t("connection.controlPort")}</span>
+                <Badge id="control-link" tone={control ? "success" : "neutral"} dot>
+                  {control ? t("connection.online") : t("connection.notConnected")}
+                </Badge>
+              </div>
+            )}
             {(info.dataAvailable || data) && (
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[var(--text-muted)]">{t("connection.dataPort")}</span>
@@ -190,7 +194,7 @@ export function Sidebar() {
                 variant="secondary"
                 size="sm"
                 class="w-full"
-                disabled={busy}
+                disabled={busy || (control && binaryMode)}
                 onClick={connectSelectedPort}
               >
                 <PlugZap class="w-3.5 h-3.5" />
@@ -225,7 +229,7 @@ export function Sidebar() {
             onClick={connectSelectedPort}
           >
             <Usb class="w-3.5 h-3.5" />
-            {t("common.connect")}
+            {t(usesWebUsb.value ? "connection.connectAny" : "common.connect")}
           </Button>
         </div>
       )}
@@ -302,7 +306,7 @@ export function Sidebar() {
 
       {/* Quiet single-line footer */}
       <div class="px-5 py-3 border-t border-[var(--border)] text-[11px] text-[var(--text-muted)]">
-        Web Serial · ESP-Iris 0.2
+        {usesWebUsb.value ? "WebUSB" : "Web Serial"} · ESP-Iris 0.2
       </div>
     </aside>
   );

@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Copy,
   FileArchive,
+  FolderOpen,
   KeyRound,
   PlugZap,
   Rocket,
@@ -11,7 +12,7 @@ import {
   X,
   XCircle,
 } from "lucide-preact";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { CHIP_TARGETS } from "esp-iris-tools/bundle";
 import { useI18n } from "../i18n";
 import {
@@ -25,16 +26,20 @@ import {
   availableInstallMethods,
   clearFirmwarePublicKey,
   connectSelectedPort,
+  usesWebUsb,
   deviceSnapshot,
   firmwareInspectError,
   firmwareResult,
   getInstallMethodBlocker,
   inspectFirmwareFiles,
+  inspectIdeaReleaseFolder,
   installMethod,
   installStages,
+  saveIdeaToNor,
   isBusy,
   preparedFirmware,
   selectedFirmwareFile,
+  selectedIdeaReleaseFolder,
   selectedPublicKeyFile,
   startFirmwareInstall,
   type InstallMethod,
@@ -55,6 +60,15 @@ const METHOD_META: Record<
     titleKey: "firmware.methodNandTitle",
     descKey: "firmware.methodNandDesc",
   },
+  ideas: {
+    titleKey: "firmware.methodIdeasTitle",
+    descKey: "firmware.methodIdeasDesc",
+  },
+  "idea-release": {
+    titleKey: "firmware.methodIdeaReleaseTitle",
+    descKey: "firmware.methodIdeaReleaseDesc",
+    recommended: true,
+  },
   recovery: {
     titleKey: "firmware.methodRecoveryTitle",
     descKey: "firmware.methodRecoveryDesc",
@@ -68,9 +82,10 @@ const METHOD_META: Record<
 
 export function FirmwareView() {
   const { t } = useI18n();
-  const { online, data } = deviceSnapshot.value;
+  const { online, dataAvailable } = deviceSnapshot.value;
   const busy = isBusy.value;
   const fwFile = selectedFirmwareFile.value;
+  const folderFiles = selectedIdeaReleaseFolder.value;
   const keyFile = selectedPublicKeyFile.value;
   const prepared = preparedFirmware.value;
   const inspectErr = firmwareInspectError.value;
@@ -80,18 +95,36 @@ export function FirmwareView() {
 
   const [dragTarget, setDragTarget] = useState<"fw" | "key" | null>(null);
   const [copiedSha, setCopiedSha] = useState(false);
+  const folderInputRef = useRef<HTMLInputElement>(null);
 
   const methods = availableInstallMethods(prepared);
   const blocker = getInstallMethodBlocker(prepared, selectedMethod, t);
-  const canInstall = !busy && !!prepared && online && data && !blocker;
+  const canInstall = !busy && !!prepared && online && dataAvailable && !blocker;
 
   const installHint = !prepared
     ? t("firmware.hintSelectFile")
     : !online
       ? t("firmware.hintConnectDevice")
-      : !data
+      : !dataAvailable
         ? t("firmware.hintNeedData")
-        : blocker ?? (busy ? "" : t("firmware.hintReady"));
+        : blocker ??
+          (busy
+            ? ""
+            : t(
+                selectedMethod === "idea-release"
+                  ? "firmware.hintIdeaRelease"
+                  : selectedMethod === "ideas"
+                    ? "firmware.hintIdeas"
+                    : "firmware.hintReady",
+              ));
+
+  const folderLabel = folderFiles?.length
+    ? (() => {
+        const first = folderFiles[0]!.webkitRelativePath;
+        const name = first && first.includes("/") ? first.split("/")[0]! : "IDEA release";
+        return t("firmware.folderSelected", { name, count: folderFiles.length });
+      })()
+    : null;
 
   const copyHash = (hash: string) => {
     void navigator.clipboard?.writeText(hash).then(() => {
@@ -108,47 +141,76 @@ export function FirmwareView() {
 
       {/* Step 1: Package & optional public key */}
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <label
-          class={`md:col-span-2 flex items-start gap-3.5 p-5 rounded-xl border border-dashed transition-colors cursor-pointer bg-[var(--surface)] ${
-            dragTarget === "fw"
-              ? "border-[var(--accent)] bg-[var(--accent-soft)]"
-              : "border-[var(--border-strong)] hover:border-[var(--accent)]"
-          } ${busy ? "opacity-50 pointer-events-none" : ""}`}
-          onDragOver={event => {
-            event.preventDefault();
-            setDragTarget("fw");
-          }}
-          onDragLeave={() => setDragTarget(null)}
-          onDrop={event => {
-            event.preventDefault();
-            setDragTarget(null);
-            const file = event.dataTransfer?.files?.[0];
-            if (file) void inspectFirmwareFiles(file, keyFile);
-          }}
-        >
-          <FileArchive class="w-5 h-5 text-[var(--accent)] shrink-0 mt-0.5" />
-          <div class="min-w-0 flex-1">
-            <div class="text-sm font-medium text-[var(--text)]">
-              {t("firmware.dropFirmwareTitle")}
-            </div>
-            <div id="firmware-name" class="text-[13px] text-[var(--text-muted)] mt-1 break-all">
-              {fwFile
-                ? `${fwFile.name} · ${formatBytes(fwFile.size)}`
-                : t("firmware.dropFirmwareHint")}
-            </div>
-          </div>
-          <input
-            id="firmware-file"
-            type="file"
-            accept=".irisfw,.bin"
-            disabled={busy}
-            onChange={event => {
-              const file = (event.target as HTMLInputElement).files?.[0] ?? null;
-              void inspectFirmwareFiles(file, keyFile);
+        <div class="md:col-span-2 flex flex-col gap-2">
+          <label
+            class={`flex-1 flex items-start gap-3.5 p-5 rounded-xl border border-dashed transition-colors cursor-pointer bg-[var(--surface)] ${
+              dragTarget === "fw"
+                ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                : "border-[var(--border-strong)] hover:border-[var(--accent)]"
+            } ${busy ? "opacity-50 pointer-events-none" : ""}`}
+            onDragOver={event => {
+              event.preventDefault();
+              setDragTarget("fw");
             }}
-            class="sr-only"
-          />
-        </label>
+            onDragLeave={() => setDragTarget(null)}
+            onDrop={event => {
+              event.preventDefault();
+              setDragTarget(null);
+              const file = event.dataTransfer?.files?.[0];
+              if (file) void inspectFirmwareFiles(file, keyFile);
+            }}
+          >
+            <FileArchive class="w-5 h-5 text-[var(--accent)] shrink-0 mt-0.5" />
+            <div class="min-w-0 flex-1">
+              <div class="text-sm font-medium text-[var(--text)]">
+                {t("firmware.dropFirmwareTitle")}
+              </div>
+              <div id="firmware-name" class="text-[13px] text-[var(--text-muted)] mt-1 break-all">
+                {fwFile
+                  ? `${fwFile.name} · ${formatBytes(fwFile.size)}`
+                  : folderLabel ?? t("firmware.dropFirmwareHint")}
+              </div>
+            </div>
+            <input
+              id="firmware-file"
+              type="file"
+              accept=".irisfw,.bin,.zip"
+              disabled={busy}
+              onChange={event => {
+                const file = (event.target as HTMLInputElement).files?.[0] ?? null;
+                void inspectFirmwareFiles(file, keyFile);
+              }}
+              class="sr-only"
+            />
+          </label>
+
+          <div class="flex items-center justify-end">
+            <Button
+              id="idea-release-folder-btn"
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => folderInputRef.current?.click()}
+            >
+              <FolderOpen class="w-3.5 h-3.5" />
+              {t("firmware.selectIdeaFolder")}
+            </Button>
+            <input
+              id="idea-release-folder"
+              ref={folderInputRef}
+              type="file"
+              multiple
+              {...({ webkitdirectory: "" } as Record<string, unknown>)}
+              disabled={busy}
+              onChange={event => {
+                const input = event.target as HTMLInputElement;
+                if (input.files?.length) void inspectIdeaReleaseFolder(input.files, keyFile);
+                input.value = "";
+              }}
+              class="sr-only"
+            />
+          </div>
+        </div>
 
         <div class="flex flex-col gap-2">
           <label
@@ -181,7 +243,7 @@ export function FirmwareView() {
             <input
               id="public-key"
               type="file"
-              accept=".pem"
+              accept=".pem,.json"
               disabled={busy}
               onChange={event => {
                 const file = (event.target as HTMLInputElement).files?.[0] ?? null;
@@ -219,7 +281,7 @@ export function FirmwareView() {
               {t("firmware.preflightFailed")}
             </h4>
             <p class="text-[13px] text-rose-700 dark:text-rose-300 leading-relaxed break-words">
-              {describeError(inspectErr, t).text}
+              {describeError(inspectErr, t, usesWebUsb.value ? "webusb" : "webserial").text}
             </p>
           </div>
         </div>
@@ -236,7 +298,9 @@ export function FirmwareView() {
               <h4 class="text-sm font-semibold text-[var(--text)]">
                 {prepared.kind === "bundle"
                   ? t("firmware.bundlePassed")
-                  : t("firmware.imagePassed")}
+                  : prepared.kind === "idea-release"
+                    ? t("firmware.ideaReleasePassed")
+                    : t("firmware.imagePassed")}
               </h4>
             </div>
             {prepared.kind === "bundle" && (
@@ -249,6 +313,18 @@ export function FirmwareView() {
                 {prepared.bundle.signatureVerified
                   ? t("firmware.sigVerified")
                   : t("firmware.sigUnsigned")}
+              </Badge>
+            )}
+            {prepared.kind === "idea-release" && (
+              <Badge tone={prepared.pkg.signatureVerified ? "success" : "neutral"}>
+                {prepared.pkg.signatureVerified ? (
+                  <ShieldCheck class="w-3.5 h-3.5" />
+                ) : (
+                  <ShieldAlert class="w-3.5 h-3.5" />
+                )}
+                {prepared.pkg.signatureVerified
+                  ? t("firmware.sigVerifiedP384")
+                  : t("firmware.sigDeviceVerify")}
               </Badge>
             )}
           </div>
@@ -345,6 +421,129 @@ export function FirmwareView() {
                   </table>
                 </div>
               </>
+            ) : prepared.kind === "idea-release" ? (
+              <>
+                <dl class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3.5 text-[13px]">
+                  <div>
+                    <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldType")}</dt>
+                    <dd class="font-medium mt-0.5 text-[var(--text)]">
+                      {t("firmware.fieldIdeaReleaseType")}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldIdeaCode")}</dt>
+                    <dd class="font-mono font-semibold mt-0.5 text-[var(--text)]">
+                      {prepared.pkg.code}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldRelease")}</dt>
+                    <dd class="font-medium mt-0.5 text-[var(--text)]">
+                      {prepared.pkg.release}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldTarget")}</dt>
+                    <dd class="font-medium mt-0.5 text-[var(--text)]">
+                      {t("firmware.fieldFlash", {
+                        chip: CHIP_TARGETS[prepared.pkg.chipId] ?? String(prepared.pkg.chipId),
+                        size: formatBytes(prepared.pkg.flashSize),
+                      })}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldIdeaAppId")}</dt>
+                    <dd class="font-mono text-xs mt-0.5 break-all text-[var(--text)]">
+                      {prepared.pkg.applicationId}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldSigningKey")}</dt>
+                    <dd class="font-mono text-xs mt-0.5 break-all text-[var(--text)]">
+                      {prepared.pkg.signature.keyId}
+                    </dd>
+                  </div>
+                  {prepared.pkg.author && (
+                    <div>
+                      <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldAuthor")}</dt>
+                      <dd class="font-medium mt-0.5 text-[var(--text)]">
+                        {prepared.pkg.author}
+                      </dd>
+                    </div>
+                  )}
+                  {prepared.pkg.minimumRecoveryVersion && (
+                    <div>
+                      <dt class="text-xs text-[var(--text-muted)]">
+                        {t("firmware.fieldMinRecovery")}
+                      </dt>
+                      <dd class="font-mono mt-0.5 text-[var(--text)]">
+                        {prepared.pkg.minimumRecoveryVersion}
+                      </dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt class="text-xs text-[var(--text-muted)]">{t("firmware.fieldDisplayAssets")}</dt>
+                    <dd class="font-medium mt-0.5 text-[var(--text)]">
+                      {t("firmware.displayAssetsCount", { count: prepared.pkg.displayFiles.length })}
+                    </dd>
+                  </div>
+                  <div class="sm:col-span-2 lg:col-span-3">
+                    <dt class="text-xs text-[var(--text-muted)]">
+                      {t("firmware.fieldManifestSha")}
+                    </dt>
+                    <dd class="mt-0.5 flex items-center gap-2">
+                      <span class="font-mono text-xs break-all text-[var(--text-secondary)]">
+                        {prepared.pkg.firmwareManifestSha256}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={t("common.copy")}
+                        onClick={() => copyHash(prepared.pkg.firmwareManifestSha256)}
+                        class="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text)] shrink-0 cursor-pointer"
+                      >
+                        {copiedSha ? (
+                          <Check class="w-3.5 h-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy class="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </dd>
+                  </div>
+                </dl>
+
+                <div class="overflow-x-auto border-t border-[var(--border)] -mx-5 px-5 pt-4">
+                  <table class="w-full text-[13px] border-collapse">
+                    <thead>
+                      <tr class="border-b border-[var(--border)] text-left text-xs font-medium text-[var(--text-muted)]">
+                        <th class="py-2 pr-4">{t("firmware.compKind")}</th>
+                        <th class="py-2 pr-4">{t("firmware.compFile")}</th>
+                        <th class="py-2 pr-4">{t("firmware.compOffset")}</th>
+                        <th class="py-2 pr-4">{t("firmware.compSize")}</th>
+                        <th class="py-2">{t("firmware.compFirmware")}</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-[var(--border)]">
+                      {prepared.pkg.components.map(c => (
+                        <tr key={`${c.kind}-${c.filename}`}>
+                          <td class="py-2.5 pr-4 font-medium">{componentKindLabel(c.kind, t)}</td>
+                          <td class="py-2.5 pr-4 font-mono text-xs">{c.filename}</td>
+                          <td class="py-2.5 pr-4 font-mono text-xs">
+                            0x{c.targetOffset.toString(16)}
+                          </td>
+                          <td class="py-2.5 pr-4 font-mono tabular-nums text-xs">
+                            {formatBytes(c.size)}
+                          </td>
+                          <td class="py-2.5 text-[var(--text-secondary)]">
+                            {c.firmware
+                              ? `${c.firmware.projectName} ${c.firmware.version}`
+                              : t("common.dash")}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             ) : (
               <dl class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3.5 text-[13px]">
                 <div>
@@ -409,7 +608,10 @@ export function FirmwareView() {
                     value={method}
                     checked={checked}
                     disabled={busy}
-                    onChange={() => (installMethod.value = method)}
+                    onChange={() => {
+                      if (installMethod.value !== method) saveIdeaToNor.value = false;
+                      installMethod.value = method;
+                    }}
                     class="mt-1 accent-[var(--accent)]"
                   />
                   <span class="flex flex-col gap-1 min-w-0">
@@ -436,6 +638,13 @@ export function FirmwareView() {
               );
             })}
           </div>
+          {(selectedMethod === "ideas" || selectedMethod === "idea-release") && (
+            <label class="flex items-start gap-3 text-sm text-[var(--text-secondary)] cursor-pointer">
+              <input type="checkbox" class="mt-1 accent-[var(--accent)]" disabled={busy}
+                checked={saveIdeaToNor.value} onChange={event => (saveIdeaToNor.value = event.currentTarget.checked)} />
+              <span>{t("firmware.ideaInstallNor")}</span>
+            </label>
+          )}
         </fieldset>
       )}
 
@@ -450,10 +659,16 @@ export function FirmwareView() {
             onClick={() => void startFirmwareInstall()}
           >
             <Rocket class="w-4 h-4" />
-            {t("firmware.installButton")}
+            {t(
+              selectedMethod === "idea-release"
+                ? "firmware.importIdeaReleaseButton"
+                : selectedMethod === "ideas"
+                  ? "firmware.saveIdeaButton"
+                  : "firmware.installButton",
+            )}
           </Button>
 
-          {prepared && (!online || !data) && (
+          {prepared && (!online || !dataAvailable) && (
             <Button
               variant="secondary"
               size="lg"
@@ -461,7 +676,7 @@ export function FirmwareView() {
               onClick={connectSelectedPort}
             >
               <PlugZap class="w-4 h-4" />
-              {!online ? t("common.connect") : t("connection.connectData")}
+              {!online ? t(usesWebUsb.value ? "connection.connectAny" : "common.connect") : t("connection.connectData")}
             </Button>
           )}
         </div>
@@ -506,14 +721,29 @@ export function FirmwareView() {
               <div class="flex items-center gap-2">
                 <CheckCircle2 class="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 <h4 class="text-sm font-semibold text-emerald-900 dark:text-emerald-200">
-                  {t("firmware.resultSuccessTitle")}
+                  {t(
+                    result.method === "idea-release"
+                      ? "firmware.resultIdeaReleaseTitle"
+                      : result.method === "ideas"
+                        ? "firmware.resultIdeasTitle"
+                        : "firmware.resultSuccessTitle",
+                  )}
                 </h4>
               </div>
               <p class="text-[13px] text-[var(--text-secondary)]">
-                {t("firmware.resultSuccessBody", {
-                  project: result.outcome.info.projectName,
-                  version: result.outcome.info.appVersion,
-                })}
+                {result.method === "idea-release"
+                  ? t(
+                      result.installedNor
+                        ? "firmware.resultIdeaReleaseNorBody"
+                        : "firmware.resultIdeaReleaseBody",
+                      { code: result.ideaCode ?? "" },
+                    )
+                  : result.method === "ideas"
+                    ? t(result.installedNor ? "firmware.resultIdeasNorBody" : "firmware.resultIdeasBody")
+                    : t("firmware.resultSuccessBody", {
+                        project: result.outcome.info.projectName,
+                        version: result.outcome.info.appVersion,
+                      })}
               </p>
               <details class="pt-1">
                 <summary class="text-xs font-medium text-[var(--text-secondary)] cursor-pointer select-none">
@@ -533,7 +763,7 @@ export function FirmwareView() {
                 </h4>
               </div>
               <p class="text-[13px] text-rose-800 dark:text-rose-300 leading-relaxed break-words">
-                {describeError(result.error, t).text}
+                {describeError(result.error, t, usesWebUsb.value ? "webusb" : "webserial").text}
               </p>
             </>
           )}

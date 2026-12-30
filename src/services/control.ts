@@ -5,6 +5,13 @@ import { decodeTlv, tlvBigInt, tlvNumber } from "../protocol/tlv";
 import type { IrisSession, RequestOptions } from "../session/session";
 import type { SessionRoute } from "../device/device";
 export type SessionProvider = (role: SessionRoute, capability?: bigint) => IrisSession;
+export type DataSessionProvider = (capability: bigint, options?: RequestOptions) => Promise<{ session: IrisSession; release: () => void }>;
+export function dataSessionProvider(getSession: SessionProvider): DataSessionProvider {
+  return async capability => {
+    const session = getSession("data", capability);
+    return { session, release: session.holdWireMode() };
+  };
+}
 export class ControlService {
   constructor(private readonly getSession: SessionProvider) {}
   async ping(payload: Uint8Array = new Uint8Array(), options: RequestOptions = {}): Promise<Uint8Array> {

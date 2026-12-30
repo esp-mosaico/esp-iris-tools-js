@@ -34,16 +34,17 @@ import { LinkGate } from "../components/ui/LinkGate";
 
 export function FilesView() {
   const { locale, t } = useI18n();
-  const { online, data } = deviceSnapshot.value;
+  const { online, dataAvailable } = deviceSnapshot.value;
   const busy = isBusy.value;
   const state = filesState.value;
 
   const [filterText, setFilterText] = useState("");
   const [dragging, setDragging] = useState(false);
 
-  const hasFileService = data && supports(Capability.FILE, "data");
+  const hasFileService = supports(Capability.FILE, "data");
   const ready = hasFileService && !state.stale;
   const controlsDisabled = busy || !ready || !state.volume;
+  const canRefresh = !busy && hasFileService && (ready ? !!state.volume : state.loadFailed);
 
   const filteredEntries = ready
     ? state.entries.filter(entry =>
@@ -57,9 +58,9 @@ export function FilesView() {
 
   let emptyMessage = "";
   if (!online) emptyMessage = t("files.emptyConnect");
-  else if (!data) emptyMessage = t("files.emptyNeedData");
+  else if (!dataAvailable) emptyMessage = t("files.emptyNeedData");
   else if (!hasFileService) emptyMessage = t("files.emptyUnsupported");
-  else if (state.stale) emptyMessage = t("files.emptyPreparing");
+  else if (state.stale) emptyMessage = t(state.loadFailed ? "files.emptyLoadFailed" : "files.emptyPreparing");
   else if (!state.volume) emptyMessage = t("files.emptyNoVolume");
   else if (state.truncated) emptyMessage = t("files.emptyTruncated");
   else if (state.entries.length === 0) emptyMessage = t("files.emptyDir");
@@ -114,7 +115,7 @@ export function FilesView() {
             id="refresh-files"
             variant="secondary"
             size="sm"
-            disabled={controlsDisabled}
+            disabled={!canRefresh}
             onClick={refreshFiles}
           >
             <RefreshCw class="w-3.5 h-3.5" />
@@ -155,7 +156,7 @@ export function FilesView() {
 
       {!online ? (
         <LinkGate require="any" />
-      ) : !data ? (
+      ) : !dataAvailable ? (
         <LinkGate require="data" />
       ) : !hasFileService ? (
         <LinkGate require="data" capabilityName="FILE" capabilityMissing />

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP-Iris WebUSB echo test</title>
+<style>
+body { max-width: 46rem; margin: 3rem auto; padding: 0 1rem; font: 16px/1.6 system-ui, sans-serif; }
+pre { white-space: pre-wrap; padding: 1rem; background: #f3f3f3; }
+button { padding: .5rem 1rem; font: inherit; }
+</style>
+<h1>ESP-Iris WebUSB echo test</h1>
+<p>Use a board running the vendor bulk echo firmware. This test opens the vendor interface, checks byte-for-byte round trips across packet boundaries, and releases the device.</p>
+<button id="run">Select device and test</button>
+<pre id="result" aria-live="polite">Ready.</pre>
+<script type="module">
+import { browserUSB, IRIS_USB_FILTER, WebUSBTransport } from "../src/index.ts";
+const button = document.querySelector("#run");
+const result = document.querySelector("#result");
+button.onclick = async () => {
+  button.disabled = true;
+  result.textContent = "";
+  let transport;
+  const log = text => { result.textContent += `${text}\n`; };
+  try {
+    const usb = browserUSB();
+    const device = await usb.requestDevice({ filters: [IRIS_USB_FILTER] });
+    transport = await WebUSBTransport.open(device, { usb, sessionControls: false });
+    for (const size of [1, 31, 63, 64, 65, 511, 512, 513, 1024, 3968, 4096, 4097, 8192, 65536]) {
+      const expected = Uint8Array.from({ length: size }, (_, i) => (i * 17 + size) & 255);
+      const timeout = setTimeout(() => { void transport.close().catch(() => {}); }, 10000);
+      try {
+        const receive = async () => {
+          let offset = 0;
+          while (offset < size) {
+            const bytes = await transport.read();
+            if (!bytes) throw new Error("Read ended before the complete echo arrived");
+            if (offset + bytes.length > size || bytes.some((byte, i) => byte !== expected[offset + i])) {
+              throw new Error(`Echo mismatch at offset ${offset}`);
+            }
+            offset += bytes.length;
+          }
+        };
+        await Promise.all([receive(), transport.write(expected)]);
+        log(`PASS ${size} bytes`);
+      } finally { clearTimeout(timeout); }
+    }
+    log("All echo tests passed.");
+  } catch (error) {
+    log(`FAIL ${error.message ?? error}`);
+  } finally {
+    try { await transport?.close(); }
+    catch (error) { log(`Close failed: ${error.message ?? error}`); }
+    button.disabled = false;
+  }
+};
+</script>
+</html>
